@@ -221,6 +221,102 @@ try {
    $script:applyUpdate=$true;$win.Close()
   }
  }
+ # Stage 1.1: centrally configured checkout modules. No UI or checkout side effects yet.
+ # Test channel only. An unreachable/invalid feed cannot enable any module.
+ $script:featureNames=@('recommendations','thresholds','purchase_info','wheel')
+ $script:featureSettings=@{};$script:featureShop='';$script:featureJob=$null;$script:featureRunspace=$null
+ $script:featureNext=[datetime]::MinValue;$script:featureReceived=[datetime]::MinValue
+ $script:featureStatusKey='';$script:featureConnection='waiting'
+ if(!$Demo -and $script:testUpdates){
+  try{
+   $fc=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $root 'ad-config.json'),[Text.Encoding]::UTF8))
+   if($fc.shop -is [string] -and $fc.shop -cin @('00П1','00П2','00П3','00ПБ','00PG','00P5','00P7')){$script:featureShop=$fc.shop}
+  }catch{Log ('Feature setup: '+$_.Exception.Message)}
+ }
+ $script:featureWorker=@'
+param([string]$Shop)
+$ErrorActionPreference='Stop'
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+$url='https://app.pivland.ru/new4/display_features.php?feed=1&shop='+[Uri]::EscapeDataString($Shop)
+$req=[Net.HttpWebRequest]::Create($url)
+$req.Timeout=5000;$req.ReadWriteTimeout=5000;$req.AllowAutoRedirect=$false;$req.Accept='application/json';$req.UserAgent='PivlandDisplay/features-1'
+$res=$null;$stream=$null;$mem=$null
+try{
+ $res=$req.GetResponse()
+ if([int]$res.StatusCode -ne 200 -or $res.ContentType -notmatch '^application/json(?:;|$)' -or $res.ContentLength -gt 32768){throw 'Invalid feature feed response'}
+ $stream=$res.GetResponseStream();$mem=[IO.MemoryStream]::new();$buf=New-Object byte[] 4096;$deadline=[datetime]::UtcNow.AddSeconds(10)
+ while(($n=$stream.Read($buf,0,$buf.Length)) -gt 0){if($mem.Length+$n -gt 32768 -or [datetime]::UtcNow -gt $deadline){throw 'Feature feed limit'};$mem.Write($buf,0,$n)}
+ [Text.UTF8Encoding]::new($false,$true).GetString($mem.ToArray())
+}finally{if($mem){$mem.Dispose()};if($stream){$stream.Dispose()};if($res){$res.Dispose()}}
+'@
+ function GetDisplayFeature([string]$name) {
+  if(!$script:featureShop -or !$script:featureSettings.ContainsKey($name)){return}
+  if(([datetime]::UtcNow-$script:featureReceived).TotalMinutes -ge 10){return}
+  $x=$script:featureSettings[$name]
+  if($x.enabled -ne $true){return}
+  $epoch=[long][math]::Floor(([datetime]::UtcNow-[datetime]::new(1970,1,1,0,0,0,[DateTimeKind]::Utc)).TotalSeconds)
+  if(($null -ne $x.start -and $epoch -lt [long]$x.start) -or ($null -ne $x.end -and $epoch -ge [long]$x.end)){return}
+  return $x
+ }
+ function FeatureStatus([bool]$force=$false){
+  $status=[ordered]@{}
+  foreach($name in $script:featureNames){
+   $x=$script:featureSettings[$name]
+   $active=$null -ne (GetDisplayFeature $name)
+   $status[$name]=[ordered]@{active=$active;configured=($null -ne $x -and $x.enabled -eq $true);priority=$(if($x){$x.priority}else{100})}
+  }
+  $connection=$script:featureConnection
+  if($script:featureReceived -ne [datetime]::MinValue -and ([datetime]::UtcNow-$script:featureReceived).TotalMinutes -ge 10){$connection='expired'}
+  $key=ConvertTo-Json -InputObject @{connection=$connection;features=$status} -Depth 5 -Compress
+  if($force -or $key -cne $script:featureStatusKey){
+   if($key -cne $script:featureStatusKey){Log ('Feature configuration: '+$key)}
+   $script:featureStatusKey=$key
+   try{
+    $diagnostic=[ordered]@{schema=1;shop=$script:featureShop;connection=$connection;received_utc=$(if($script:featureReceived -ne [datetime]::MinValue){$script:featureReceived.ToString('o')}else{$null});features=$status}
+    [IO.File]::WriteAllText((Join-Path $root 'features-status.json'),(ConvertTo-Json -InputObject $diagnostic -Depth 5),[Text.UTF8Encoding]::new($false))
+   }catch{}
+  }
+ }
+ function FeatureTick([datetime]$now){
+  if(!$script:featureShop){return}
+  $changed=$false
+  if($script:featureJob -and $script:featureJob.async.IsCompleted){
+   $j=$script:featureJob
+   try{
+    $result=@($j.ps.EndInvoke($j.async))
+    if($j.ps.HadErrors -or $result.Count -ne 1){throw 'Feature worker failed'}
+    $m=ConvertFrom-Json -InputObject ([string]$result[0])
+    if($m.version -ne 1 -or $m.shop -cne $script:featureShop -or $null -eq $m.features){throw 'Invalid feature feed'}
+    $validated=@{}
+    foreach($name in $script:featureNames){
+     $prop=$m.features.PSObject.Properties[$name]
+     if(!$prop){throw ('Missing feature '+$name)}
+     $x=$prop.Value
+     if($null -eq $x -or $x.enabled -isnot [bool] -or ($x.priority -isnot [int] -and $x.priority -isnot [long]) -or $x.priority -lt 0 -or $x.priority -gt 1000){throw 'Invalid feature settings'}
+     foreach($field in 'start','end'){
+      if(!$x.PSObject.Properties[$field]){throw 'Missing schedule'}
+      $v=$x.$field
+      if($null -ne $v -and $v -isnot [int] -and $v -isnot [long]){throw 'Invalid schedule'}
+     }
+     if($null -ne $x.start -and $null -ne $x.end -and $x.start -ge $x.end){throw 'Invalid feature interval'}
+     $validated[$name]=$x
+    }
+    $script:featureSettings=$validated;$script:featureReceived=$now;$script:featureConnection='ok';$changed=$true
+   }catch{
+    $script:featureConnection='offline'
+    if($script:featureReceived -eq [datetime]::MinValue){$script:featureSettings=@{}}
+   }finally{$j.ps.Dispose();$script:featureJob=$null}
+   $script:featureNext=$now.AddSeconds(30)
+  }
+  if(!$script:featureJob -and $now -ge $script:featureNext){
+   try{
+    if(!$script:featureRunspace){$script:featureRunspace=[RunspaceFactory]::CreateRunspace();$script:featureRunspace.Open()}
+    $ps=[PowerShell]::Create();$ps.Runspace=$script:featureRunspace
+    try{[void]$ps.AddScript($script:featureWorker).AddArgument($script:featureShop);$script:featureJob=@{ps=$ps;async=$ps.BeginInvoke()}}catch{$ps.Dispose();throw}
+   }catch{$script:featureConnection='offline';$script:featureNext=$now.AddSeconds(30)}
+  }
+  FeatureStatus $changed
+ }
  function StopAd { $script:adPlaying=$null; $media.Stop(); $media.Source=$null; $media.Visibility='Collapsed'; $ui.AdImage.Source=$null; $ui.AdImage.Visibility='Collapsed'; $ui.Welcome.Visibility='Visible' }
  function NextAd {
    StopAd
@@ -333,6 +429,7 @@ try {
    }
    PhotoTick
    AdTick
+   try{FeatureTick $now}catch{Log ('Features: '+$_.Exception.Message)}
    if($script:mode -eq 'idle' -and $now -ge $script:adUntil){NextAd}
    if($UpdateToken -match '\A[a-f0-9]{32}\z' -and !$script:updateReady){
     [IO.File]::WriteAllText((Join-Path $root ('update-ready-'+$UpdateToken+'.flag')),'ready');$script:updateReady=$true
@@ -343,6 +440,6 @@ try {
  $win.Add_Closed({if($timer){$timer.Stop()};[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null;[Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown('Normal')})
  $timer.Start(); [Windows.Threading.Dispatcher]::Run()
 } catch { Log ($_ | Out-String); if(!$UpdateToken){[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Пивляндия Display')|Out-Null} }
-finally { if($script:updateJob){try{$script:updateJob.ps.Stop();$script:updateJob.ps.Dispose()}catch{}};if($script:updateRunspace){try{$script:updateRunspace.Dispose()}catch{}}; if($owned){[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null}; if($script:adJob){try{$script:adJob.ps.Stop();$script:adJob.ps.Dispose()}catch{}};if($script:adRunspace){try{$script:adRunspace.Dispose()}catch{}}; if($owned){[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null; if($timer){$timer.Stop()}; if($media){$media.Stop()};$mutex.ReleaseMutex()};$mutex.Dispose(); if($script:photoJob){try{$script:photoJob.ps.Stop();$script:photoJob.ps.Dispose()}catch{}};if($script:photoRunspace){try{$script:photoRunspace.Dispose()}catch{}} }
+finally { if($owned){[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null}; if($script:featureJob){try{$script:featureJob.ps.Stop();$script:featureJob.ps.Dispose()}catch{}};if($script:featureRunspace){try{$script:featureRunspace.Dispose()}catch{}}; if($script:updateJob){try{$script:updateJob.ps.Stop();$script:updateJob.ps.Dispose()}catch{}};if($script:updateRunspace){try{$script:updateRunspace.Dispose()}catch{}}; if($owned){[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null}; if($script:adJob){try{$script:adJob.ps.Stop();$script:adJob.ps.Dispose()}catch{}};if($script:adRunspace){try{$script:adRunspace.Dispose()}catch{}}; if($owned){[PivNative]::ReleaseCursor([IntPtr]::Zero)|Out-Null; if($timer){$timer.Stop()}; if($media){$media.Stop()};$mutex.ReleaseMutex()};$mutex.Dispose(); if($script:photoJob){try{$script:photoJob.ps.Stop();$script:photoJob.ps.Dispose()}catch{}};if($script:photoRunspace){try{$script:photoRunspace.Dispose()}catch{}} }
 
 if($script:applyUpdate){exit 42}
