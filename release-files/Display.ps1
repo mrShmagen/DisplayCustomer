@@ -229,7 +229,7 @@ try {
  $script:featureSettings=@{};$script:featureShop='';$script:featureJob=$null;$script:featureRunspace=$null
  $script:featureNext=[datetime]::MinValue;$script:featureReceived=[datetime]::MinValue
  $script:featureStatusKey='';$script:featureConnection='waiting'
- $script:recRules=@();$script:recMapped=$false;$script:recPhotoWanted=@{};$script:recKey='';$script:recPanel=$null;$script:recCards=$null;$script:recShown=@()
+ $script:recRules=@();$script:recMapped=$false;$script:recPhotoWanted=@{};$script:recKey='';$script:recPanel=$null;$script:recCards=$null;$script:recShown=@();$script:recReason='waiting';$script:recReceiptSkus=@();$script:recTriggerCounts=@();$script:recServerReason='';$script:recError=''
  if(!$Demo -and $script:testUpdates){
   try{
    $fc=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $root 'ad-config.json'),[Text.Encoding]::UTF8))
@@ -275,7 +275,7 @@ try{
    if($key -cne $script:featureStatusKey){Log ('Feature configuration: '+$key)}
    $script:featureStatusKey=$key
    try{
-    $diagnostic=[ordered]@{schema=1;shop=$script:featureShop;connection=$connection;received_utc=$(if($script:featureReceived -ne [datetime]::MinValue){$script:featureReceived.ToString('o')}else{$null});features=$status;recommendations=@{mapped=$script:recMapped;rules=$script:recRules.Count;shown=@($script:recShown)}}
+    $diagnostic=[ordered]@{schema=1;shop=$script:featureShop;connection=$connection;received_utc=$(if($script:featureReceived -ne [datetime]::MinValue){$script:featureReceived.ToString('o')}else{$null});features=$status;recommendations=@{mapped=$script:recMapped;rules=$script:recRules.Count;shown=@($script:recShown);reason=$script:recReason;server_reason=$script:recServerReason;error=$script:recError;receipt_skus=@($script:recReceiptSkus);trigger_counts=@($script:recTriggerCounts)}}
     [IO.File]::WriteAllText((Join-Path $root 'features-status.json'),(ConvertTo-Json -InputObject $diagnostic -Depth 5),[Text.UTF8Encoding]::new($false))
    }catch{}
   }
@@ -304,7 +304,7 @@ try{
      if($null -ne $x.start -and $null -ne $x.end -and $x.start -ge $x.end){throw 'Invalid feature interval'}
      $validated[$name]=$x
     }
-    $script:recRules=@();$script:recMapped=$false
+    $script:recRules=@();$script:recMapped=$false;$script:recTriggerCounts=@();$script:recServerReason=[string]$m.recommendations.reason;$script:recError=''
     try{
      if($m.recommendations.mapped -eq $true -and $m.recommendations.mapped -is [bool] -and @($m.recommendations.rules).Count -le 100){
       $rules=@();$seen=@{}
@@ -313,16 +313,16 @@ try{
        $p=$rule.product;$sku=PhotoSku $p
        if(!$sku -or [string]$rule.id -cnotmatch '\A[a-f0-9]{24}\z' -or $seen.ContainsKey([string]$rule.id) -or $rule.priority -lt 0 -or $rule.priority -gt 1000 -or $p.name -isnot [string] -or !$p.name.Trim() -or $p.name.Length -gt 500 -or @($rule.triggers).Count -gt 5000){throw 'Invalid recommendation'}
        if($null -ne $p.price -and (($p.price -isnot [int] -and $p.price -isnot [long] -and $p.price -isnot [double] -and $p.price -isnot [decimal]) -or [decimal]$p.price -le 0)){throw 'Invalid recommendation price'}
-       $matches=@{};foreach($trigger in @($rule.triggers)){if($trigger -isnot [string] -or $trigger -cnotmatch '\A[\p{L}\p{N}_.-]{1,64}\z'){throw 'Invalid trigger SKU'};$matches[$trigger]=$true}
-       $seen[[string]$rule.id]=$true;$rules+=@{priority=[int]$rule.priority;id=[string]$rule.id;matches=$matches;product=$p}
+       $triggerIndex=@{};foreach($trigger in @($rule.triggers)){if($trigger -isnot [string] -or $trigger -cnotmatch '\A[\p{L}\p{N}_.-]{1,64}\z'){throw 'Invalid trigger SKU'};$triggerIndex[$trigger]=$true}
+       $seen[[string]$rule.id]=$true;$rules+=@{priority=[int]$rule.priority;id=[string]$rule.id;matches=$triggerIndex;product=$p}
       }
       $script:recRules=@($rules | Sort-Object -Property @{Expression={$_.priority};Descending=$true},@{Expression={$_.id};Descending=$false})
-      $script:recMapped=$true
+      $script:recMapped=$true;$script:recTriggerCounts=@($script:recRules | ForEach-Object {@{sku=$_.product.sku;count=$_.matches.Count}})
      }
-    }catch{Log ('Recommendation config: '+$_.Exception.Message);$script:recRules=@();$script:recMapped=$false}
+    }catch{$script:recError=$_.Exception.Message;Log ('Recommendation config: '+$script:recError);$script:recRules=@();$script:recMapped=$false}
     $script:featureSettings=$validated;$script:featureReceived=$now;$script:featureConnection='ok';$changed=$true
    }catch{
-    $script:featureConnection='offline';$script:recRules=@();$script:recMapped=$false
+    $script:featureConnection='offline';$script:recError=$_.Exception.Message;$script:recRules=@();$script:recMapped=$false;$script:recTriggerCounts=@()
     if($script:featureReceived -eq [datetime]::MinValue){$script:featureSettings=@{}}
    }finally{$j.ps.Dispose();$script:featureJob=$null}
    $script:featureNext=$now.AddSeconds(30)
@@ -369,14 +369,18 @@ try{
  function RecommendationTick{
   $active=(!$Demo -and $script:mode -eq 'receipt' -and $script:current -and $script:current.mode -eq 'receipt' -and $script:featureConnection -eq 'ok' -and $script:recMapped -and $null -ne (GetDisplayFeature 'recommendations'))
   if(!$active){
-   if($script:recPanel -and $script:recPanel.Visibility -ne 'Collapsed'){$script:recPanel.Visibility='Collapsed';$script:recCards.Children.Clear();$script:recPhotoWanted=@{};$script:recShown=@();$script:recKey='';FeatureStatus $true}
+   $reason=if($Demo){'demo'}elseif(!$script:featureShop){'shop_not_configured'}elseif($script:mode -ne 'receipt' -or !$script:current -or $script:current.mode -ne 'receipt'){'no_active_receipt'}elseif($script:featureConnection -ne 'ok'){'feed_offline'}elseif($null -eq (GetDisplayFeature 'recommendations')){'module_disabled_or_outside_schedule'}elseif(!$script:recMapped){'shop_not_mapped_or_invalid_feed'}else{'inactive'}
+   $changed=($reason -cne $script:recReason -or $script:recKey -ne '')
+   $script:recReason=$reason;$script:recKey='';$script:recShown=@();$script:recPhotoWanted=@{};$script:recReceiptSkus=@()
+   if($script:recPanel -and $script:recPanel.Visibility -ne 'Collapsed'){$script:recPanel.Visibility='Collapsed';$script:recCards.Children.Clear();$changed=$true}
+   if($changed -and !$Demo){FeatureStatus $true}
    return
   }
   $key=([string]$script:featureReceived.Ticks)+'|'+$script:lastRender
   if($key -ceq $script:recKey){return}
   $script:recKey=$key
   $inReceipt=@{};foreach($item in @($script:current.items)){$sku=PhotoSku $item;if($sku){$inReceipt[$sku]=$true}}
-  $selected=@();$seen=@{}
+  $script:recReceiptSkus=@($inReceipt.Keys);$selected=@();$seen=@{}
   foreach($rule in $script:recRules){
    $sku=PhotoSku $rule.product
    if($inReceipt.ContainsKey($sku) -or $seen.ContainsKey($sku)){continue}
@@ -384,7 +388,7 @@ try{
    if(!$match){continue}
    $seen[$sku]=$true;$selected+=,$rule.product;if($selected.Count -ge 3){break}
   }
-  $script:recPhotoWanted=@{};$script:recShown=@($selected | ForEach-Object {$_.sku})
+  $script:recPhotoWanted=@{};$script:recShown=@($selected | ForEach-Object {$_.sku});$script:recReason=if($selected.Count){'shown'}elseif(!$script:recRules.Count){'no_available_rules'}elseif(!$inReceipt.Count){'receipt_sku_missing'}else{'no_matching_rule_or_already_in_receipt'}
   if($selected.Count){
    InitRecommendations;$script:recCards.Children.Clear();$script:recCards.Columns=$selected.Count
    foreach($p in $selected){[void]$script:recCards.Children.Add((MakeRecCard $p))}
@@ -504,7 +508,7 @@ try{
    }
    PhotoTick
    AdTick
-   try{FeatureTick $now;RecommendationTick}catch{if($script:recPanel){$script:recPanel.Visibility='Collapsed'};$script:recPhotoWanted=@{};$script:recShown=@();Log ('Features: '+$_.Exception.Message)}
+   try{FeatureTick $now;RecommendationTick}catch{if($script:recPanel){$script:recPanel.Visibility='Collapsed'};$script:recPhotoWanted=@{};$script:recShown=@();$script:recReason='render_error';$script:recError=$_.Exception.Message;FeatureStatus $true;Log ('Features: '+$_.Exception.Message)}
    if($script:mode -eq 'idle' -and $now -ge $script:adUntil){NextAd}
    if($UpdateToken -match '\A[a-f0-9]{32}\z' -and !$script:updateReady){
     [IO.File]::WriteAllText((Join-Path $root ('update-ready-'+$UpdateToken+'.flag')),'ready');$script:updateReady=$true
