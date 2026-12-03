@@ -120,11 +120,13 @@ try {
    if($script:photoWanted.ContainsKey($j.sku)){
     foreach($v in $script:photoWanted[$j.sku].views){LoadPhoto $v.img $j.path}
    }
+   if($script:recPhotoWanted -and $script:recPhotoWanted.ContainsKey($j.sku)){foreach($v in $script:recPhotoWanted[$j.sku].views){LoadPhoto $v.img $j.path}}
   }
   if($script:mode -ne 'receipt' -or $Demo){return}
-  foreach($sku in @($script:photoWanted.Keys)){
+  $wanted=@{};foreach($k in $script:recPhotoWanted.Keys){$wanted[$k]=$script:recPhotoWanted[$k]};foreach($k in $script:photoWanted.Keys){$wanted[$k]=$script:photoWanted[$k]}
+  foreach($sku in @($wanted.Keys)){
    if($script:photoRetry.ContainsKey($sku) -and $script:photoRetry[$sku] -gt $now){continue}
-   $path=$script:photoWanted[$sku].path
+   $path=$wanted[$sku].path
    if([IO.File]::Exists($path) -and [IO.File]::GetLastWriteTimeUtc($path) -gt $now.AddHours(-24)){continue}
    if(!$script:photoRunspace){$script:photoRunspace=[RunspaceFactory]::CreateRunspace();$script:photoRunspace.Open()}
    $ps=[PowerShell]::Create();$ps.Runspace=$script:photoRunspace
@@ -227,6 +229,7 @@ try {
  $script:featureSettings=@{};$script:featureShop='';$script:featureJob=$null;$script:featureRunspace=$null
  $script:featureNext=[datetime]::MinValue;$script:featureReceived=[datetime]::MinValue
  $script:featureStatusKey='';$script:featureConnection='waiting'
+ $script:recRules=@();$script:recMapped=$false;$script:recPhotoWanted=@{};$script:recKey='';$script:recPanel=$null;$script:recCards=$null;$script:recShown=@()
  if(!$Demo -and $script:testUpdates){
   try{
    $fc=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $root 'ad-config.json'),[Text.Encoding]::UTF8))
@@ -243,9 +246,9 @@ $req.Timeout=5000;$req.ReadWriteTimeout=5000;$req.AllowAutoRedirect=$false;$req.
 $res=$null;$stream=$null;$mem=$null
 try{
  $res=$req.GetResponse()
- if([int]$res.StatusCode -ne 200 -or $res.ContentType -notmatch '^application/json(?:;|$)' -or $res.ContentLength -gt 32768){throw 'Invalid feature feed response'}
+ if([int]$res.StatusCode -ne 200 -or $res.ContentType -notmatch '^application/json(?:;|$)' -or $res.ContentLength -gt 524288){throw 'Invalid feature feed response'}
  $stream=$res.GetResponseStream();$mem=[IO.MemoryStream]::new();$buf=New-Object byte[] 4096;$deadline=[datetime]::UtcNow.AddSeconds(10)
- while(($n=$stream.Read($buf,0,$buf.Length)) -gt 0){if($mem.Length+$n -gt 32768 -or [datetime]::UtcNow -gt $deadline){throw 'Feature feed limit'};$mem.Write($buf,0,$n)}
+ while(($n=$stream.Read($buf,0,$buf.Length)) -gt 0){if($mem.Length+$n -gt 524288 -or [datetime]::UtcNow -gt $deadline){throw 'Feature feed limit'};$mem.Write($buf,0,$n)}
  [Text.UTF8Encoding]::new($false,$true).GetString($mem.ToArray())
 }finally{if($mem){$mem.Dispose()};if($stream){$stream.Dispose()};if($res){$res.Dispose()}}
 '@
@@ -272,7 +275,7 @@ try{
    if($key -cne $script:featureStatusKey){Log ('Feature configuration: '+$key)}
    $script:featureStatusKey=$key
    try{
-    $diagnostic=[ordered]@{schema=1;shop=$script:featureShop;connection=$connection;received_utc=$(if($script:featureReceived -ne [datetime]::MinValue){$script:featureReceived.ToString('o')}else{$null});features=$status}
+    $diagnostic=[ordered]@{schema=1;shop=$script:featureShop;connection=$connection;received_utc=$(if($script:featureReceived -ne [datetime]::MinValue){$script:featureReceived.ToString('o')}else{$null});features=$status;recommendations=@{mapped=$script:recMapped;rules=$script:recRules.Count;shown=@($script:recShown)}}
     [IO.File]::WriteAllText((Join-Path $root 'features-status.json'),(ConvertTo-Json -InputObject $diagnostic -Depth 5),[Text.UTF8Encoding]::new($false))
    }catch{}
   }
@@ -301,9 +304,25 @@ try{
      if($null -ne $x.start -and $null -ne $x.end -and $x.start -ge $x.end){throw 'Invalid feature interval'}
      $validated[$name]=$x
     }
+    $script:recRules=@();$script:recMapped=$false
+    try{
+     if($m.recommendations.mapped -eq $true -and $m.recommendations.mapped -is [bool] -and @($m.recommendations.rules).Count -le 100){
+      $rules=@();$seen=@{}
+      foreach($rule in @($m.recommendations.rules)){
+       if($null -eq $rule){continue}
+       $p=$rule.product;$sku=PhotoSku $p
+       if(!$sku -or [string]$rule.id -cnotmatch '\A[a-f0-9]{24}\z' -or $seen.ContainsKey([string]$rule.id) -or $rule.priority -lt 0 -or $rule.priority -gt 1000 -or $p.name -isnot [string] -or !$p.name.Trim() -or $p.name.Length -gt 500 -or @($rule.triggers).Count -gt 5000){throw 'Invalid recommendation'}
+       if($null -ne $p.price -and (($p.price -isnot [int] -and $p.price -isnot [long] -and $p.price -isnot [double] -and $p.price -isnot [decimal]) -or [decimal]$p.price -le 0)){throw 'Invalid recommendation price'}
+       $matches=@{};foreach($trigger in @($rule.triggers)){if($trigger -isnot [string] -or $trigger -cnotmatch '\A[\p{L}\p{N}_.-]{1,64}\z'){throw 'Invalid trigger SKU'};$matches[$trigger]=$true}
+       $seen[[string]$rule.id]=$true;$rules+=@{priority=[int]$rule.priority;id=[string]$rule.id;matches=$matches;product=$p}
+      }
+      $script:recRules=@($rules | Sort-Object -Property @{Expression={$_.priority};Descending=$true},@{Expression={$_.id};Descending=$false})
+      $script:recMapped=$true
+     }
+    }catch{Log ('Recommendation config: '+$_.Exception.Message);$script:recRules=@();$script:recMapped=$false}
     $script:featureSettings=$validated;$script:featureReceived=$now;$script:featureConnection='ok';$changed=$true
    }catch{
-    $script:featureConnection='offline'
+    $script:featureConnection='offline';$script:recRules=@();$script:recMapped=$false
     if($script:featureReceived -eq [datetime]::MinValue){$script:featureSettings=@{}}
    }finally{$j.ps.Dispose();$script:featureJob=$null}
    $script:featureNext=$now.AddSeconds(30)
@@ -316,6 +335,62 @@ try{
    }catch{$script:featureConnection='offline';$script:featureNext=$now.AddSeconds(30)}
   }
   FeatureStatus $changed
+ }
+ # Recommendations are resolved locally from the current receipt SKU list.
+ function InitRecommendations {
+  if($script:recPanel){return}
+  $grid=$ui.ItemsScroll.Parent
+  $row=New-Object Windows.Controls.RowDefinition;$row.Height=[Windows.GridLength]::Auto
+  $i=$grid.RowDefinitions.Count;[void]$grid.RowDefinitions.Add($row)
+  $panel=New-Object Windows.Controls.Border;$panel.CornerRadius='15';$panel.Background=Brush '#21190E';$panel.BorderBrush=Brush '#77501C';$panel.BorderThickness='1';$panel.Margin='0,10,0,0';$panel.Padding='10,8';$panel.Height=144;$panel.Visibility='Collapsed';$panel.IsHitTestVisible=$false
+  $layout=New-Object Windows.Controls.Grid;$head=New-Object Windows.Controls.RowDefinition;$head.Height=[Windows.GridLength]::new(29);[void]$layout.RowDefinitions.Add($head)
+  $body=New-Object Windows.Controls.RowDefinition;$body.Height=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$layout.RowDefinitions.Add($body)
+  $title=New-Object Windows.Controls.TextBlock;$title.Text='РЕКОМЕНДУЕМ К ПОКУПКЕ';$title.Foreground=Brush '#FBBF24';$title.FontSize=19;$title.FontWeight='Bold';[void]$layout.Children.Add($title)
+  $cards=New-Object Windows.Controls.Primitives.UniformGrid;$cards.Rows=1;$cards.Columns=3;[Windows.Controls.Grid]::SetRow($cards,1);[void]$layout.Children.Add($cards)
+  $panel.Child=$layout;[Windows.Controls.Grid]::SetRow($panel,$i);[void]$grid.Children.Add($panel)
+  $script:recPanel=$panel;$script:recCards=$cards
+ }
+ function MakeRecCard($p){
+  $b=New-Object Windows.Controls.Border;$b.CornerRadius='10';$b.Background=Brush '#141414';$b.Padding='7';$b.Margin='0,0,5,0'
+  $g=New-Object Windows.Controls.Grid
+  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(65);[void]$g.ColumnDefinitions.Add($pic)
+  $col=New-Object Windows.Controls.ColumnDefinition;$col.Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$g.ColumnDefinitions.Add($col)
+  $sku=PhotoSku $p
+  if($script:photoEnabled -and $sku){
+   $img=New-Object Windows.Controls.Image;$img.Width=59;$img.Height=70;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
+   $path=PhotoPath $sku;LoadPhoto $img $path;$script:recPhotoWanted[$sku]=@{path=$path;views=@(@{img=$img})}
+  }else{$pic.Width=[Windows.GridLength]::new(0)}
+  $stack=New-Object Windows.Controls.StackPanel;$stack.VerticalAlignment='Center'
+  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontSize=17;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=45;[void]$stack.Children.Add($name)
+  if($p.volume){$unit=New-Object Windows.Controls.TextBlock;$unit.Text=[string]$p.volume;$unit.FontSize=13;$unit.Foreground=Brush '#A1A1AA';$unit.TextTrimming='CharacterEllipsis';[void]$stack.Children.Add($unit)}
+  if($null -ne $p.price){$price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=19;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24';$fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.Child=$price;[void]$stack.Children.Add($fit)}
+  [Windows.Controls.Grid]::SetColumn($stack,1);[void]$g.Children.Add($stack);$b.Child=$g;return $b
+ }
+ function RecommendationTick{
+  $active=(!$Demo -and $script:mode -eq 'receipt' -and $script:current -and $script:current.mode -eq 'receipt' -and $script:featureConnection -eq 'ok' -and $script:recMapped -and $null -ne (GetDisplayFeature 'recommendations'))
+  if(!$active){
+   if($script:recPanel -and $script:recPanel.Visibility -ne 'Collapsed'){$script:recPanel.Visibility='Collapsed';$script:recCards.Children.Clear();$script:recPhotoWanted=@{};$script:recShown=@();$script:recKey='';FeatureStatus $true}
+   return
+  }
+  $key=([string]$script:featureReceived.Ticks)+'|'+$script:lastRender
+  if($key -ceq $script:recKey){return}
+  $script:recKey=$key
+  $inReceipt=@{};foreach($item in @($script:current.items)){$sku=PhotoSku $item;if($sku){$inReceipt[$sku]=$true}}
+  $selected=@();$seen=@{}
+  foreach($rule in $script:recRules){
+   $sku=PhotoSku $rule.product
+   if($inReceipt.ContainsKey($sku) -or $seen.ContainsKey($sku)){continue}
+   $match=$false;foreach($code in $inReceipt.Keys){if($rule.matches.ContainsKey($code)){$match=$true;break}}
+   if(!$match){continue}
+   $seen[$sku]=$true;$selected+=,$rule.product;if($selected.Count -ge 3){break}
+  }
+  $script:recPhotoWanted=@{};$script:recShown=@($selected | ForEach-Object {$_.sku})
+  if($selected.Count){
+   InitRecommendations;$script:recCards.Children.Clear();$script:recCards.Columns=$selected.Count
+   foreach($p in $selected){[void]$script:recCards.Children.Add((MakeRecCard $p))}
+   $script:recPanel.Visibility='Visible';$ui.ItemsScroll.UpdateLayout();$ui.ItemsScroll.ScrollToEnd()
+  }elseif($script:recPanel){$script:recPanel.Visibility='Collapsed';$script:recCards.Children.Clear()}
+  FeatureStatus $true
  }
  function StopAd { $script:adPlaying=$null; $media.Stop(); $media.Source=$null; $media.Visibility='Collapsed'; $ui.AdImage.Source=$null; $ui.AdImage.Visibility='Collapsed'; $ui.Welcome.Visibility='Visible' }
  function NextAd {
@@ -429,7 +504,7 @@ try{
    }
    PhotoTick
    AdTick
-   try{FeatureTick $now}catch{Log ('Features: '+$_.Exception.Message)}
+   try{FeatureTick $now;RecommendationTick}catch{if($script:recPanel){$script:recPanel.Visibility='Collapsed'};$script:recPhotoWanted=@{};$script:recShown=@();Log ('Features: '+$_.Exception.Message)}
    if($script:mode -eq 'idle' -and $now -ge $script:adUntil){NextAd}
    if($UpdateToken -match '\A[a-f0-9]{32}\z' -and !$script:updateReady){
     [IO.File]::WriteAllText((Join-Path $root ('update-ready-'+$UpdateToken+'.flag')),'ready');$script:updateReady=$true
