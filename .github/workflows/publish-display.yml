@@ -90,12 +90,14 @@ jobs:
           : "${FTP_SERVER:?Set FTP_SERVER}"
           : "${FTP_USERNAME:?Set FTP_USERNAME}"
           : "${FTP_PASSWORD:?Set FTP_PASSWORD}"
-          [[ "$FTP_SERVER" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'FTP_SERVER must contain only hostname'; exit 1; }
+          [[ "$FTP_SERVER" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'FTP_SERVER must contain only hostname or IPv4 address'; exit 1; }
           path="${FTP_PATH:-display_updates/test}"
           [[ "$path" =~ ^[A-Za-z0-9_/-]+$ && "$path" == */display_updates/test || "$path" == display_updates/test ]] || { echo 'Invalid test FTP path'; exit 1; }
           version="1.0.$RELEASE_NUMBER"
           base="ftp://$FTP_SERVER:21/$path/"
-          auth=(--ssl-reqd --user "$FTP_USERNAME:$FTP_PASSWORD" --connect-timeout 15 --max-time 120 --fail --silent --show-error --ftp-create-dirs)
+          # REG.RU FTP is reachable by IP only; use the existing site's plain FTP transport.
+          # Releases remain RSA signed and each uploaded byte is verified over HTTPS.
+          auth=(--user "$FTP_USERNAME:$FTP_PASSWORD" --connect-timeout 15 --max-time 120 --fail --silent --show-error --ftp-create-dirs)
           for f in "publish-output/$version/"*; do
             curl "${auth[@]}" --upload-file "$f" "$base$version/${f##*/}"
           done
