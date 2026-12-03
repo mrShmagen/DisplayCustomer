@@ -1,0 +1,113 @@
+name: Publish signed customer display (test)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release-files/**'
+      - '.github/workflows/publish-display.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: display-test-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate files and sign test release
+        shell: powershell
+        env:
+          SIGNING_KEY: ${{ secrets.DISPLAY_TEST_SIGNING_KEY }}
+          RELEASE_NUMBER: ${{ github.run_number }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY)) { throw 'Set DISPLAY_TEST_SIGNING_KEY in Actions secrets' }
+          $version = '1.0.' + $env:RELEASE_NUMBER
+          if ($version -cnotmatch '^1\.0\.\d{1,5}$') { throw 'Invalid version' }
+          $src = Join-Path $PWD 'release-files'
+          $out = Join-Path $PWD 'publish-output'
+          $dest = Join-Path $out $version
+          [void][IO.Directory]::CreateDirectory($dest)
+          $files = @()
+          foreach ($name in @('Display.ps1','Display.xaml','AdWorker.ps1','PhotoWorker.ps1','logo.png','site-qr.png')) {
+            $path = Join-Path $src $name
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+              if ($name -in @('Display.ps1','Display.xaml','AdWorker.ps1','PhotoWorker.ps1')) { throw ('Missing ' + $name) }
+              continue
+            }
+            if ($name.EndsWith('.ps1')) {
+              $tokens = $null; $errors = $null
+              [void][Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+              if ($errors.Count) { throw ('Syntax: ' + $name + ' ' + ($errors -join '; ')) }
+              $bytes = [IO.File]::ReadAllBytes($path)
+              if ($bytes.Length -lt 3 -or $bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) {
+                # Windows PowerShell 5.1 needs BOM for UTF-8 Cyrillic.
+                $strict = [Text.UTF8Encoding]::new($false,$true)
+                $text = $strict.GetString($bytes)
+                [IO.File]::WriteAllText((Join-Path $dest $name),$text,[Text.UTF8Encoding]::new($true))
+              } else { Copy-Item -LiteralPath $path -Destination $dest }
+              $tokens = $null; $errors = $null
+              [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $dest $name),[ref]$tokens,[ref]$errors)
+              if ($errors.Count) { throw ('Packaged syntax: ' + $name + ' ' + ($errors -join '; ')) }
+            } else {
+              if ($name -eq 'Display.xaml') { [void]([xml]([IO.File]::ReadAllText($path))) }
+              Copy-Item -LiteralPath $path -Destination $dest
+            }
+            $file = Get-Item -LiteralPath (Join-Path $dest $name)
+            if ($file.Length -lt 1 -or $file.Length -gt 5242880) { throw ('Invalid size: ' + $name) }
+            $files += @{name=$name;bytes=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          }
+          $payload = [Text.Encoding]::UTF8.GetBytes((@{version=$version;files=$files}|ConvertTo-Json -Compress -Depth 5))
+          $p = [Security.Cryptography.CspParameters]::new(24)
+          $p.Flags = [Security.Cryptography.CspProviderFlags]::CreateEphemeralKey
+          $rsa = [Security.Cryptography.RSACryptoServiceProvider]::new(3072,$p)
+          try {
+            $rsa.PersistKeyInCsp = $false
+            $rsa.FromXmlString($env:SIGNING_KEY)
+            $signature = $rsa.SignData($payload,'SHA256')
+            if (!$rsa.VerifyData($payload,'SHA256',$signature)) { throw 'Signature verification failed' }
+          } finally { $rsa.Dispose() }
+          $json = @{payload=[Convert]::ToBase64String($payload);signature=[Convert]::ToBase64String($signature)}|ConvertTo-Json -Compress
+          [IO.File]::WriteAllText((Join-Path $out 'release.json'),$json)
+          Write-Host ('Signed test release ' + $version)
+      - name: Upload signed files to isolated test directory
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PATH: ${{ vars.DISPLAY_FTP_PATH }}
+          RELEASE_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          : "${FTP_SERVER:?Set FTP_SERVER}"
+          : "${FTP_USERNAME:?Set FTP_USERNAME}"
+          : "${FTP_PASSWORD:?Set FTP_PASSWORD}"
+          [[ "$FTP_SERVER" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'FTP_SERVER must contain only hostname'; exit 1; }
+          path="${FTP_PATH:-display_updates/test}"
+          [[ "$path" =~ ^[A-Za-z0-9_/-]+$ && "$path" == */display_updates/test || "$path" == display_updates/test ]] || { echo 'Invalid test FTP path'; exit 1; }
+          version="1.0.$RELEASE_NUMBER"
+          base="ftp://$FTP_SERVER:21/$path/"
+          auth=(--ssl-reqd --user "$FTP_USERNAME:$FTP_PASSWORD" --connect-timeout 15 --max-time 120 --fail --silent --show-error --ftp-create-dirs)
+          for f in "publish-output/$version/"*; do
+            curl "${auth[@]}" --upload-file "$f" "$base$version/${f##*/}"
+          done
+          # Before publishing the manifest, check every uploaded byte via HTTPS.
+          for f in "publish-output/$version/"*; do
+            curl --fail --silent --show-error --connect-timeout 15 --max-time 120 "https://app.pivland.ru/new4/display_updates/test/$version/${f##*/}" -o verify.tmp
+            cmp "$f" verify.tmp
+          done
+          # Upload to a temporary name then atomically rename within the same FTP directory.
+          tmp="release-$version.tmp"
+          curl "${auth[@]}" --upload-file publish-output/release.json "$base$tmp"
+          curl "${auth[@]}" --quote "RNFR $path/$tmp" --quote "RNTO $path/release.json" "ftp://$FTP_SERVER:21/" -o /dev/null
+          curl --fail --silent --show-error --connect-timeout 15 --max-time 30 "https://app.pivland.ru/new4/display_updates/test/release.json?v=$version" -o verify.tmp
+          cmp publish-output/release.json verify.tmp
+          echo "Published signed test release $version"
