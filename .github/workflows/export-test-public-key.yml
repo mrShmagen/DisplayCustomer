@@ -1,0 +1,27 @@
+name: Export test public key
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/export-test-public-key.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-key:
+    runs-on: windows-latest
+    steps:
+      - name: Export public RSA parameters only
+        shell: powershell
+        env:
+          SIGNING_KEY: ${{ secrets.DISPLAY_TEST_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $p=[Security.Cryptography.CspParameters]::new(24)
+          $p.Flags=[Security.Cryptography.CspProviderFlags]::CreateEphemeralKey
+          $rsa=[Security.Cryptography.RSACryptoServiceProvider]::new(3072,$p)
+          try {
+            $rsa.PersistKeyInCsp=$false
+            $rsa.FromXmlString($env:SIGNING_KEY)
+            $public=$rsa.ToXmlString($false)
+            Write-Host ('PUBLIC_KEY_BASE64='+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($public)))
+          } finally { $rsa.Dispose() }
