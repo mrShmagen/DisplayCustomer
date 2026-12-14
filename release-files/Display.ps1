@@ -42,7 +42,7 @@ try {
  [xml]$xaml=Get-Content -LiteralPath (Join-Path $root 'Display.xaml') -Raw -Encoding UTF8
  $reader=New-Object System.Xml.XmlNodeReader $xaml
  $win=[Windows.Markup.XamlReader]::Load($reader)
- $ui=@{}; foreach($n in 'DesignRoot','Bubbles','Receipt','Clock','Rows','ItemsScroll','ModeText','ItemCount','Discount','BonusPanel','Bonus','CashbackPanel','Cashback','AvailablePanel','Available','SpentPanel','Spent','EarnPanel','Earn','Total','Hint','Idle','Welcome','SiteQR','AdImage','AdVideo','Thanks','PaidTotal','PaidEarnPanel','PaidEarn','PaidSpentPanel','PaidSpent','BrandFallback','HeaderLogo','WelcomeLogo','ThanksLogo','PromoBorder','PromoTitle','PromoText','PromoArea','PromoAmount','PromoProgress','PromoNextBorder','PromoNextTitle','PromoNextAmount','PromoNextText','PromoNextProgress','RecPanel','RecCards') { $ui[$n]=$win.FindName($n) }
+ $ui=@{}; foreach($n in 'DesignRoot','Bubbles','Receipt','Clock','Rows','ItemsScroll','ModeText','ItemCount','Discount','BonusPanel','Bonus','CashbackPanel','Cashback','AvailablePanel','Available','SpentPanel','Spent','EarnPanel','Earn','Total','Hint','Idle','Welcome','SiteQR','AdImage','AdVideo','Thanks','PaidTotal','PaidEarnPanel','PaidEarn','PaidSpentPanel','PaidSpent','BrandFallback','HeaderLogo','WelcomeLogo','ThanksLogo','PromoBorder','PromoTitle','PromoText','PromoArea','PromoAmount','PromoProgress','PromoNextBorder','PromoNextTitle','PromoNextAmount','PromoNextText','PromoNextProgress','RecPanel','RecCards','WheelOverlay','WheelDisc','WheelRotation','WheelHeadline','WheelDetail') { $ui[$n]=$win.FindName($n) }
  # Preserve uniform scaling while adapting the design canvas to the physical monitor aspect.
  $designHeight=720.0
  if($isDual -and $bounds.Width -gt 0){ $designHeight=1280.0 * $bounds.Height / $bounds.Width }
@@ -342,17 +342,17 @@ try{
   $script:recPanel=$ui.RecPanel;$script:recCards=$ui.RecCards
  }
  function MakeRecCard($p){
-  $b=New-Object Windows.Controls.Border;$b.CornerRadius='7';$b.Background=Brush '#141414';$b.Padding='5,3';$b.Margin='0,0,0,4';$b.MinHeight=42
+  $b=New-Object Windows.Controls.Border;$b.CornerRadius='7';$b.Background=Brush '#141414';$b.Padding='4,4';$b.Margin='2,2,2,2';$b.MinHeight=78
   $g=New-Object Windows.Controls.Grid
-  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(46);[void]$g.ColumnDefinitions.Add($pic)
+  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(37);[void]$g.ColumnDefinitions.Add($pic)
   $col=New-Object Windows.Controls.ColumnDefinition;$col.Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$g.ColumnDefinitions.Add($col)
   $sku=PhotoSku $p
   if($script:photoEnabled -and $sku){
-   $img=New-Object Windows.Controls.Image;$img.Width=40;$img.Height=40;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
+   $img=New-Object Windows.Controls.Image;$img.Width=33;$img.Height=40;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
    $path=PhotoPath $sku;LoadPhoto $img $path;$script:recPhotoWanted[$sku]=@{path=$path;views=@(@{img=$img})}
   }else{$pic.Width=[Windows.GridLength]::new(0)}
   $stack=New-Object Windows.Controls.StackPanel;$stack.VerticalAlignment='Center'
-  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$name.FontSize=14;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=34;[void]$stack.Children.Add($name)
+  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$name.FontSize=12;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=45;[void]$stack.Children.Add($name)
   if($p.volume){$unit=New-Object Windows.Controls.TextBlock;$unit.Text=[string]$p.volume;$unit.FontSize=11;$unit.Foreground=Brush '#A1A1AA';$unit.TextTrimming='CharacterEllipsis';[void]$stack.Children.Add($unit)}
   if($null -ne $p.price){$price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=15;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24';$fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.Child=$price;[void]$stack.Children.Add($fit)}
   [Windows.Controls.Grid]::SetColumn($stack,1);[void]$g.Children.Add($stack);$b.Child=$g;return $b
@@ -377,7 +377,7 @@ try{
    if($inReceipt.ContainsKey($sku) -or $seen.ContainsKey($sku)){continue}
    $match=$false;foreach($code in $inReceipt.Keys){if($rule.matches.ContainsKey($code)){$match=$true;break}}
    if(!$match){continue}
-   $seen[$sku]=$true;$selected+=,$rule.product;if($selected.Count -ge 3){break}
+   $seen[$sku]=$true;$selected+=,$rule.product;if($selected.Count -ge 4){break}
   }
   $script:recPhotoWanted=@{};$script:recShown=@($selected | ForEach-Object {$_.sku});$script:recReason=if($selected.Count){'shown'}elseif(!$script:recRules.Count){'no_available_rules'}elseif(!$inReceipt.Count){'receipt_sku_missing'}else{'no_matching_rule_or_already_in_receipt'}
   if($selected.Count){
@@ -471,6 +471,60 @@ try{
   }
   $ui.PromoArea.Visibility='Visible'
  }
+ # Test-only visual wheel: the display never writes discounts or payment commands to 1C.
+ $script:wheelSectors=@(1,3,2,1,4,2,1,3,2,5,1,4,2,3,1)
+ $script:wheelUsed=$false;$script:wheelArmed=$false;$script:wheelPhase='hidden'
+ $script:wheelStarted=[datetime]::MinValue;$script:wheelEnds=[datetime]::MinValue
+ $script:wheelResult=0;$script:wheelAngle=0
+ function HideTestWheel {
+  if($script:wheelPhase -ne 'hidden'){
+   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
+   $ui.WheelOverlay.Visibility='Collapsed';$script:wheelPhase='hidden'
+  }
+ }
+ function StartTestWheel {
+  # Uniform selection of one of the 15 physical sectors, without modulo bias.
+  $random=[Security.Cryptography.RandomNumberGenerator]::Create()
+  try{$bytes=New-Object byte[] 1;do{$random.GetBytes($bytes)}while($bytes[0] -ge 240);$idx=[int]($bytes[0] % 15)}finally{$random.Dispose()}
+  $script:wheelUsed=$true;$script:wheelArmed=$false
+  $script:wheelResult=$script:wheelSectors[$idx]
+  $script:wheelAngle=[double](1800+((360-$idx*24)%360))
+  $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
+  $ui.WheelRotation.Angle=0
+  $ui.WheelHeadline.Text='Колесо вращается...';$ui.WheelHeadline.Foreground=Brush '#FBBF24'
+  $ui.WheelDetail.Text='Гарантированная скидка от 1 до 5%'
+  $ui.WheelOverlay.Visibility='Visible'
+  $anim=New-Object Windows.Media.Animation.DoubleAnimation
+  $anim.From=0;$anim.To=$script:wheelAngle;$anim.Duration=[Windows.Duration]::new([TimeSpan]::FromSeconds(5))
+  $ease=New-Object Windows.Media.Animation.CubicEase;$ease.EasingMode='EaseOut';$anim.EasingFunction=$ease
+  $script:wheelStarted=[datetime]::UtcNow;$script:wheelEnds=$script:wheelStarted.AddSeconds(8);$script:wheelPhase='spinning'
+  $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$anim)
+  Log ('Test wheel: selected sector '+$idx+', '+$script:wheelResult+'%; no checkout modification')
+ }
+ function ObserveTestWheel($s) {
+  if(!$script:testUpdates -and !$Demo){return}
+  if($s.mode -eq 'receipt'){
+   HideTestWheel
+   if(!$script:wheelUsed){$script:wheelArmed=$true}
+   return
+  }
+  if($s.mode -ne 'payment' -or $script:wheelUsed -or !$script:wheelArmed){return}
+  try{$total=[decimal]$s.total}catch{return}
+  if($total -lt 900 -or @($s.items | Where-Object {$_ -ne $null}).Count -eq 0){return}
+  StartTestWheel
+ }
+ function TestWheelTick([datetime]$now){
+  if($script:wheelPhase -eq 'hidden'){return}
+  if($script:mode -ne 'receipt'){HideTestWheel;return}
+  if($now -ge $script:wheelEnds){HideTestWheel;return}
+  if($script:wheelPhase -eq 'spinning' -and ($now-$script:wheelStarted).TotalSeconds -ge 5){
+   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
+   $ui.WheelRotation.Angle=$script:wheelAngle
+   $ui.WheelHeadline.Text='Выпало '+$script:wheelResult+'%';$ui.WheelHeadline.Foreground=Brush '#34D399'
+   $ui.WheelDetail.Text='Тестовый результат. Сумма чека не изменена.'
+   $script:wheelPhase='result'
+  }
+ }
  function RenderReceipt($s) {
    $render=ConvertTo-Json -InputObject $s -Depth 8 -Compress
    SetMode 'receipt'; if($render -eq $script:lastRender){return}; $script:lastRender=$render
@@ -490,6 +544,7 @@ try{
    Metric 'SpentPanel' 'Spent' $s.bonus_spent_amount 'money'
    Metric 'EarnPanel' 'Earn' $s.bonus_expected
    try{RenderPromo $s}catch{$ui.PromoArea.Visibility='Collapsed';Log ('Promo: '+$_.Exception.Message)}
+   try{ObserveTestWheel $s}catch{HideTestWheel;Log ('Wheel: '+$_.Exception.Message)}
    $ui.ItemsScroll.UpdateLayout(); $ui.ItemsScroll.ScrollToEnd()
  }
  function ReadState([string]$path,[datetime]$prev) {
@@ -525,16 +580,17 @@ try{
     [PivNative]::SetWindowPos($handle,[IntPtr](-1),$bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height,0x10 -bor 0x40)|Out-Null
    }
    $now=[datetime]::UtcNow; $ui.Clock.Text=(Get-Date -Format 'HH:mm'); foreach($dot in $dots){$dot.y-=$dot.speed;if($dot.y -lt -45){$dot.y=$designHeight+20};[Windows.Controls.Canvas]::SetTop($dot.shape,$dot.y)}
-   if($Demo){ if($now -ge $script:demoNext -or (Hot 120)) { $script:demoStep=($script:demoStep+1)%5; $script:demoNext=$now.AddSeconds(7); switch($script:demoStep){1{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0}} 2{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 3{RenderReceipt @{mode='payment';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 4{ RenderPaid @{total=2080;bonus_expected=112} } 0{SetMode 'idle'} } } }
+   if($Demo){ if($now -ge $script:demoNext -or (Hot 120)) { $script:demoStep=($script:demoStep+1)%5; $script:demoNext=$now.AddSeconds(9); switch($script:demoStep){1{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0}} 2{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 3{RenderReceipt @{mode='payment';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 4{ RenderPaid @{total=2080;bonus_expected=112} } 0{HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false;SetMode 'idle'} } } }
    else {
-    $r=ReadState $stateFile $script:stateStamp; if($r){$script:stateStamp=$r.stamp;$script:current=$r.data}
-    $p=ReadState $paidFile $script:paidStamp; if($p){$script:paidStamp=$p.stamp; $script:paid=$p.data; if($p.data.mode -eq 'paid' -and ($now-$p.stamp).TotalSeconds -lt 10){$script:paidUntil=$now.AddSeconds(5)}}
+    $r=ReadState $stateFile $script:stateStamp; if($r){$script:stateStamp=$r.stamp;$script:current=$r.data;if($r.data.mode -eq 'idle'){HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false}}
+    $p=ReadState $paidFile $script:paidStamp; if($p){$script:paidStamp=$p.stamp; $script:paid=$p.data; if($p.data.mode -eq 'paid' -and ($now-$p.stamp).TotalSeconds -lt 10){HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false;$script:paidUntil=$now.AddSeconds(5)}}
     $newReceipt=$script:current -and $script:current.mode -in @('receipt','payment') -and $script:stateStamp -gt $script:paidStamp.AddMilliseconds(700)
     if($newReceipt){$script:paidUntil=[datetime]::MinValue}
     if($now -lt $script:paidUntil){RenderPaid $script:paid}
     elseif($script:current -and $script:current.mode -in @('receipt','payment') -and $script:stateStamp -gt $script:paidStamp -and ($now-$script:stateStamp).TotalMinutes -lt 15){RenderReceipt $script:current}
     else{SetMode 'idle'}
    }
+   try{TestWheelTick $now}catch{HideTestWheel;Log ('Wheel tick: '+$_.Exception.Message)}
    PhotoTick
    AdTick
    try{FeatureTick $now;RecommendationTick}catch{if($script:recPanel){$script:recPanel.Visibility='Collapsed'};$script:recPhotoWanted=@{};$script:recShown=@();$script:recReason='render_error';$script:recError=$_.Exception.Message;FeatureStatus $true;Log ('Features: '+$_.Exception.Message)}

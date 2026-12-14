@@ -35,7 +35,7 @@
    <Grid Grid.Row="1" Grid.Column="1">
     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border x:Name="RecPanel" Grid.Row="0" Visibility="Collapsed" VerticalAlignment="Top" Margin="0,0,0,7" Padding="9,7" Background="#21190E" BorderBrush="#77501C" BorderThickness="1" CornerRadius="13" IsHitTestVisible="False">
-     <Viewbox StretchDirection="DownOnly" Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Stretch"><StackPanel Width="298"><TextBlock Text="РЕКОМЕНДУЕМ К ПОКУПКЕ" FontSize="14" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,5"/><StackPanel x:Name="RecCards"/></StackPanel></Viewbox>
+     <Viewbox StretchDirection="DownOnly" Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Stretch"><StackPanel Width="298"><TextBlock Text="РЕКОМЕНДУЕМ К ПОКУПКЕ" FontSize="14" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,5"/><UniformGrid x:Name="RecCards" Columns="2"/></StackPanel></Viewbox>
     </Border>
     <Border Grid.Row="1" Background="#17130D" BorderBrush="#996115" BorderThickness="1" CornerRadius="13" Padding="11,9">
      <StackPanel>
@@ -67,5 +67,99 @@
    <MediaElement x:Name="AdVideo" Visibility="Collapsed" Stretch="Uniform" LoadedBehavior="Manual" UnloadedBehavior="Manual" IsMuted="True"/>
   </Grid>
   <Grid x:Name="Thanks" Visibility="Collapsed"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><Border Width="115" Height="115" CornerRadius="58" Background="#193E2F" BorderBrush="#34D399" BorderThickness="2" HorizontalAlignment="Center"><TextBlock Text="✓" FontSize="74" Foreground="#34D399" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="Спасибо за покупку!" FontSize="62" FontWeight="Black" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,28,0,0"/><TextBlock Text="Будем рады видеть вас снова" FontSize="32" Foreground="#F8FAFC" HorizontalAlignment="Center" Margin="0,12,0,0"/><TextBlock x:Name="PaidTotal" FontSize="46" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,22,0,0"/><StackPanel x:Name="PaidEarnPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0"><TextBlock Text="Бонусы к начислению: " Foreground="#A1A1AA" FontSize="24"/><TextBlock x:Name="PaidEarn" FontSize="27" FontWeight="Bold" Foreground="#34D399"/></StackPanel><StackPanel x:Name="PaidSpentPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0"><TextBlock Text="Оплата бонусами: " Foreground="#A1A1AA" FontSize="24"/><TextBlock x:Name="PaidSpent" FontSize="27" FontWeight="Bold" Foreground="#34D399"/></StackPanel><Image x:Name="ThanksLogo" Visibility="Collapsed" Width="72" Height="72" Stretch="Uniform" Margin="0,16,0,0"/><TextBlock Text="ПИВЛЯНДИЯ  •  pivland.ru" FontSize="22" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,22,0,0"/></StackPanel></Grid>
+  <Grid x:Name="WheelOverlay" Visibility="Collapsed" Background="#F5100D08" Margin="20,12,348,36" IsHitTestVisible="False" Panel.ZIndex="20" TextElement.FontFamily="Bahnschrift, Segoe UI">
+   <Border BorderBrush="#9B702F" BorderThickness="1" CornerRadius="16" Background="#18120B" Padding="12">
+    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <StackPanel HorizontalAlignment="Center"><TextBlock Text="БЕСПРОИГРЫШНАЯ РУЛЕТКА" FontSize="29" Foreground="#FBBF24" FontWeight="Bold" TextAlignment="Center"/><TextBlock Text="ТЕСТОВЫЙ РЕЖИМ · СКИДКА В ЧЕКЕ НЕ МЕНЯЕТСЯ" FontSize="13" Foreground="#D6B77D" TextAlignment="Center" Margin="0,3,0,0"/></StackPanel>
+     <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,5">
+      <Canvas Width="480" Height="480">
+       <Ellipse Width="454" Height="454" Canvas.Left="13" Canvas.Top="13" Fill="#24180A" Stroke="#D5A64E" StrokeThickness="5"/>
+       <Canvas x:Name="WheelDisc" Width="480" Height="480">
+        <Canvas.RenderTransform><RotateTransform x:Name="WheelRotation" CenterX="240" CenterY="240" Angle="0"/></Canvas.RenderTransform>
+       <Path Tag="1" Fill="#795020" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 196.754,36.545 A 208,208 0 0 1 283.246,36.545 Z"/>
+       <TextBlock Text="1%" Width="58" Height="40" Canvas.Left="211.000" Canvas.Top="67.000" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="0" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="3" Fill="#9B641A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 283.246,36.545 A 208,208 0 0 1 362.259,71.724 Z"/>
+       <TextBlock Text="3%" Width="58" Height="40" Canvas.Left="273.231" Canvas.Top="80.228" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="24" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="2" Fill="#36514A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 362.259,71.724 A 208,208 0 0 1 420.133,136.000 Z"/>
+       <TextBlock Text="2%" Width="58" Height="40" Canvas.Left="324.701" Canvas.Top="117.623" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="48" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="1" Fill="#795020" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 420.133,136.000 A 208,208 0 0 1 446.861,218.258 Z"/>
+       <TextBlock Text="1%" Width="58" Height="40" Canvas.Left="356.512" Canvas.Top="172.720" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="72" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="4" Fill="#245E55" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 446.861,218.258 A 208,208 0 0 1 437.820,304.276 Z"/>
+       <TextBlock Text="4%" Width="58" Height="40" Canvas.Left="363.162" Canvas.Top="235.993" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="96" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="2" Fill="#36514A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 437.820,304.276 A 208,208 0 0 1 394.574,379.179 Z"/>
+       <TextBlock Text="2%" Width="58" Height="40" Canvas.Left="343.502" Canvas.Top="296.500" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="120" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="1" Fill="#795020" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 394.574,379.179 A 208,208 0 0 1 324.601,430.017 Z"/>
+       <TextBlock Text="1%" Width="58" Height="40" Canvas.Left="300.931" Canvas.Top="343.780" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="144" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="3" Fill="#9B641A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 324.601,430.017 A 208,208 0 0 1 240.000,448.000 Z"/>
+       <TextBlock Text="3%" Width="58" Height="40" Canvas.Left="242.810" Canvas.Top="369.657" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="168" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="2" Fill="#36514A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 240.000,448.000 A 208,208 0 0 1 155.399,430.017 Z"/>
+       <TextBlock Text="2%" Width="58" Height="40" Canvas.Left="179.190" Canvas.Top="369.657" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="192" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="5" Fill="#BF8B24" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 155.399,430.017 A 208,208 0 0 1 85.426,379.179 Z"/>
+       <TextBlock Text="5%" Width="58" Height="40" Canvas.Left="121.069" Canvas.Top="343.780" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="216" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="1" Fill="#795020" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 85.426,379.179 A 208,208 0 0 1 42.180,304.276 Z"/>
+       <TextBlock Text="1%" Width="58" Height="40" Canvas.Left="78.498" Canvas.Top="296.500" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="240" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="4" Fill="#245E55" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 42.180,304.276 A 208,208 0 0 1 33.139,218.258 Z"/>
+       <TextBlock Text="4%" Width="58" Height="40" Canvas.Left="58.838" Canvas.Top="235.993" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="264" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="2" Fill="#36514A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 33.139,218.258 A 208,208 0 0 1 59.867,136.000 Z"/>
+       <TextBlock Text="2%" Width="58" Height="40" Canvas.Left="65.488" Canvas.Top="172.720" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="288" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="3" Fill="#9B641A" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 59.867,136.000 A 208,208 0 0 1 117.741,71.724 Z"/>
+       <TextBlock Text="3%" Width="58" Height="40" Canvas.Left="97.299" Canvas.Top="117.623" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="312" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Path Tag="1" Fill="#795020" Stroke="#EAC77B" StrokeThickness="1.5" Data="M 240,240 L 117.741,71.724 A 208,208 0 0 1 196.754,36.545 Z"/>
+       <TextBlock Text="1%" Width="58" Height="40" Canvas.Left="148.769" Canvas.Top="80.228" TextAlignment="Center" FontFamily="Bahnschrift, Segoe UI" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF"><TextBlock.RenderTransform><RotateTransform Angle="336" CenterX="29" CenterY="20"/></TextBlock.RenderTransform></TextBlock>
+       <Ellipse Width="6" Height="6" Canvas.Left="237.000" Canvas.Top="19.000" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="267.340" Canvas.Top="21.122" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="297.089" Canvas.Top="27.445" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="325.669" Canvas.Top="37.847" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="352.522" Canvas.Top="52.126" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="377.128" Canvas.Top="70.002" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="399.006" Canvas.Top="91.130" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="417.730" Canvas.Top="115.096" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="432.937" Canvas.Top="141.435" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="444.330" Canvas.Top="169.634" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="451.688" Canvas.Top="199.145" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="454.867" Canvas.Top="229.392" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="453.806" Canvas.Top="259.787" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="448.524" Canvas.Top="289.739" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="439.126" Canvas.Top="318.664" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="425.794" Canvas.Top="346.000" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="408.786" Canvas.Top="371.214" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="388.436" Canvas.Top="393.816" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="365.137" Canvas.Top="413.366" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="339.345" Canvas.Top="429.483" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="311.560" Canvas.Top="441.853" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="282.325" Canvas.Top="450.236" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="252.207" Canvas.Top="454.469" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="221.793" Canvas.Top="454.469" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="191.675" Canvas.Top="450.236" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="162.440" Canvas.Top="441.853" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="134.655" Canvas.Top="429.483" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="108.863" Canvas.Top="413.366" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="85.564" Canvas.Top="393.816" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="65.214" Canvas.Top="371.214" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="48.206" Canvas.Top="346.000" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="34.874" Canvas.Top="318.664" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="25.476" Canvas.Top="289.739" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="20.194" Canvas.Top="259.787" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="19.133" Canvas.Top="229.392" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="22.312" Canvas.Top="199.145" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="29.670" Canvas.Top="169.634" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="41.063" Canvas.Top="141.435" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="56.270" Canvas.Top="115.096" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="74.994" Canvas.Top="91.130" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="96.872" Canvas.Top="70.002" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="121.478" Canvas.Top="52.126" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="148.331" Canvas.Top="37.847" Fill="#FFF1C2"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="176.911" Canvas.Top="27.445" Fill="#C9892B"/>
+       <Ellipse Width="6" Height="6" Canvas.Left="206.660" Canvas.Top="21.122" Fill="#FFF1C2"/>
+        <Ellipse Width="100" Height="100" Canvas.Left="190" Canvas.Top="190" Fill="#FBBF24" Stroke="#FFF1C2" StrokeThickness="4"/>
+        <TextBlock Text="П" Canvas.Left="205" Canvas.Top="204" Width="70" Height="70" TextAlignment="Center" FontSize="52" FontWeight="Bold" Foreground="#2C1A08"/>
+       </Canvas>
+       <Path Data="M 222,4 L 258,4 L 240,47 Z" Fill="#FFF1C2" Stroke="#A76B18" StrokeThickness="3"/>
+      </Canvas>
+     </Viewbox>
+     <StackPanel Grid.Row="2" HorizontalAlignment="Center"><TextBlock x:Name="WheelHeadline" Text="Колесо вращается..." FontSize="27" FontWeight="Bold" Foreground="#FBBF24" TextAlignment="Center"/><TextBlock x:Name="WheelDetail" Text="Гарантированная скидка от 1 до 5%" FontSize="15" Foreground="#D6C6AA" TextAlignment="Center" Margin="0,3,0,0"/></StackPanel>
+    </Grid>
+   </Border>
+  </Grid>
  </Grid></Viewbox>
 </Window>

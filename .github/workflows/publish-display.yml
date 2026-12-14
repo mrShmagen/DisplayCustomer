@@ -42,7 +42,7 @@ jobs:
           $reader = [System.Xml.XmlReader]::Create($xmlPath)
           try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
           if ($window -isnot [Windows.Window]) { throw 'Expected WPF window' }
-          foreach ($n in @('DesignRoot','Receipt','ItemsScroll','Rows','Total','PromoArea','PromoBorder','PromoNextBorder','PromoProgress','PromoNextProgress','RecPanel','RecCards','Idle','Thanks')) {
+          foreach ($n in @('DesignRoot','Receipt','ItemsScroll','Rows','Total','PromoArea','PromoBorder','PromoNextBorder','PromoProgress','PromoNextProgress','RecPanel','RecCards','WheelOverlay','WheelDisc','WheelRotation','WheelHeadline','WheelDetail','Idle','Thanks')) {
             if ($null -eq $window.FindName($n)) { throw ('Missing WPF name: ' + $n) }
           }
           $window.FindName('Idle').Visibility = 'Collapsed'
@@ -57,7 +57,21 @@ jobs:
             $root.Arrange([Windows.Rect]::new(0,0,1280,$height))
             $root.UpdateLayout()
           }
-          Write-Host 'WPF XAML load and layout passed'
+          $cards = $window.FindName('RecCards')
+          if ($cards -isnot [Windows.Controls.Primitives.UniformGrid] -or $cards.Columns -ne 2) { throw 'Expected two-column recommendation grid' }
+          $disc = $window.FindName('WheelDisc')
+          $sectors = @($disc.Children | Where-Object { $_ -is [Windows.Shapes.Path] })
+          if ($sectors.Count -ne 15) { throw 'Expected 15 wheel sectors' }
+          for ($i=1;$i -le 5;$i++) {
+            if (@($sectors | Where-Object { [string]$_.Tag -eq [string]$i }).Count -ne (6-$i)) { throw ('Wrong sector distribution: '+$i) }
+          }
+          $rotation = $window.FindName('WheelRotation')
+          if ($rotation -isnot [Windows.Media.RotateTransform]) { throw 'Wheel rotation not available' }
+          $window.FindName('WheelOverlay').Visibility = 'Visible'
+          $root.Measure([Windows.Size]::new(1280,720))
+          $root.Arrange([Windows.Rect]::new(0,0,1280,720))
+          $root.UpdateLayout()
+          Write-Host 'WPF XAML load, layout and 15-sector wheel checks passed'
           $files = @()
           foreach ($name in @('Display.ps1','Display.xaml','AdWorker.ps1','PhotoWorker.ps1','logo.png','site-qr.png')) {
             $path = Join-Path $src $name
