@@ -59,6 +59,38 @@ jobs:
           }
           $cards = $window.FindName('RecCards')
           if ($cards -isnot [Windows.Controls.Primitives.UniformGrid] -or $cards.Columns -ne 2) { throw 'Expected two-column recommendation grid' }
+          # Instantiate the real card factory with isolated, offline catalog fixtures.
+          & {
+            $tokens = $null; $errors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $src 'Display.ps1'),[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ('Display syntax: ' + ($errors -join '; ')) }
+            $factory = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'MakeRecCard'},$true)
+            if (!$factory) { throw 'Missing recommendation factory' }
+            . ([scriptblock]::Create($factory.Extent.Text))
+            function Brush([string]$hex) { [Windows.Media.BrushConverter]::new().ConvertFromString($hex) }
+            function PhotoSku($item) { [string]$item.sku }
+            function PhotoPath([string]$sku) { Join-Path $env:TEMP ($sku+'.jpg') }
+            function LoadPhoto($img,[string]$path) { }
+            function Money($v) { ([decimal]$v).ToString('0.00')+' RUB' }
+            $script:photoEnabled = $true
+            $script:recPhotoWanted = @{}
+            try {
+              for ($i=1;$i -le 4;$i++) {
+                $price = if ($i -eq 4) { $null } else { 123.45 }
+                $card = MakeRecCard @{sku=('test-'+$i);name='Long product name for a two-line caption';volume='100 g';price=$price}
+                if ($card -isnot [Windows.Controls.Border]) { throw 'Invalid recommendation tile' }
+                if ($card.Child.Children[0] -isnot [Windows.Controls.Image] -or $card.Child.Children[0].Stretch -ne 'UniformToFill') { throw 'Photo must fill card' }
+                if ($card.Child.Children[1] -isnot [Windows.Controls.Border] -or $card.Child.Children[1].VerticalAlignment -ne 'Bottom') { throw 'Missing bottom caption' }
+                [void]$cards.Children.Add($card)
+              }
+              $root.Height=720
+              $root.Measure([Windows.Size]::new(1280,720))
+              $root.Arrange([Windows.Rect]::new(0,0,1280,720))
+              $root.UpdateLayout()
+              if ($cards.Children.Count -ne 4 -or $cards.Columns -ne 2) { throw 'Expected four tiles in two columns' }
+              Write-Host 'Recommendation photo tile factory and layout passed'
+            } finally { $cards.Children.Clear(); $script:recPhotoWanted=@{}; $script:photoEnabled=$false }
+          }
           $disc = $window.FindName('WheelDisc')
           $sectors = @($disc.Children | Where-Object { $_ -is [Windows.Shapes.Path] })
           if ($sectors.Count -ne 15) { throw 'Expected 15 wheel sectors' }

@@ -342,20 +342,44 @@ try{
   $script:recPanel=$ui.RecPanel;$script:recCards=$ui.RecCards
  }
  function MakeRecCard($p){
-  $b=New-Object Windows.Controls.Border;$b.CornerRadius='7';$b.Background=Brush '#141414';$b.Padding='4,4';$b.Margin='2,2,2,2';$b.MinHeight=78
-  $g=New-Object Windows.Controls.Grid
-  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(37);[void]$g.ColumnDefinitions.Add($pic)
-  $col=New-Object Windows.Controls.ColumnDefinition;$col.Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$g.ColumnDefinitions.Add($col)
+  # Two-column photo tiles: full-bleed image and a readable caption at the bottom.
+  $b=New-Object Windows.Controls.Border;$b.CornerRadius='8';$b.Background=Brush '#141414';$b.BorderBrush=Brush '#3D3020';$b.BorderThickness='1';$b.Margin='2';$b.Height=142;$b.ClipToBounds=$true
+  $g=New-Object Windows.Controls.Grid;$g.ClipToBounds=$true
   $sku=PhotoSku $p
   if($script:photoEnabled -and $sku){
-   $img=New-Object Windows.Controls.Image;$img.Width=33;$img.Height=40;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
+   $img=New-Object Windows.Controls.Image;$img.Stretch='UniformToFill';$img.HorizontalAlignment='Stretch';$img.VerticalAlignment='Stretch';$img.IsHitTestVisible=$false
+   [Windows.Media.RenderOptions]::SetBitmapScalingMode($img,[Windows.Media.BitmapScalingMode]::HighQuality)
+   [void]$g.Children.Add($img)
    $path=PhotoPath $sku;LoadPhoto $img $path;$script:recPhotoWanted[$sku]=@{path=$path;views=@(@{img=$img})}
-  }else{$pic.Width=[Windows.GridLength]::new(0)}
-  $stack=New-Object Windows.Controls.StackPanel;$stack.VerticalAlignment='Center'
-  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$name.FontSize=12;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=45;[void]$stack.Children.Add($name)
-  if($p.volume){$unit=New-Object Windows.Controls.TextBlock;$unit.Text=[string]$p.volume;$unit.FontSize=11;$unit.Foreground=Brush '#A1A1AA';$unit.TextTrimming='CharacterEllipsis';[void]$stack.Children.Add($unit)}
-  if($null -ne $p.price){$price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=15;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24';$fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.Child=$price;[void]$stack.Children.Add($fit)}
-  [Windows.Controls.Grid]::SetColumn($stack,1);[void]$g.Children.Add($stack);$b.Child=$g;return $b
+  }
+  $footer=New-Object Windows.Controls.Border;$footer.VerticalAlignment='Bottom';$footer.Padding='6,12,6,5';$footer.IsHitTestVisible=$false
+  $shade=New-Object Windows.Media.LinearGradientBrush
+  $shade.StartPoint=[Windows.Point]::new(0.5,0);$shade.EndPoint=[Windows.Point]::new(0.5,1)
+  foreach($stop in @(@{color='#000B0906';offset=0},@{color='#E80B0906';offset=0.25},@{color='#FF0B0906';offset=1})){
+   $color=[Windows.Media.ColorConverter]::ConvertFromString($stop.color)
+   [void]$shade.GradientStops.Add([Windows.Media.GradientStop]::new($color,[double]$stop.offset))
+  }
+  $footer.Background=$shade
+  $stack=New-Object Windows.Controls.StackPanel
+  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$name.FontSize=13;$name.Foreground=Brush '#FFFFFF';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.LineHeight=16;$name.LineStackingStrategy='BlockLineHeight';$name.MaxHeight=32
+  [void]$stack.Children.Add($name)
+  if($null -ne $p.price -or $p.volume){
+   $line=New-Object Windows.Controls.Grid;$line.Margin='0,2,0,0'
+   $left=New-Object Windows.Controls.ColumnDefinition;$left.Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$line.ColumnDefinitions.Add($left)
+   $right=New-Object Windows.Controls.ColumnDefinition;$right.Width=[Windows.GridLength]::Auto;[void]$line.ColumnDefinitions.Add($right)
+   if($null -ne $p.price){
+    $price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=18;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24'
+    $fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.VerticalAlignment='Center';$fit.Child=$price
+    [void]$line.Children.Add($fit)
+   }
+   if($p.volume){
+    $unit=New-Object Windows.Controls.TextBlock;$unit.Text=[string]$p.volume;$unit.FontSize=10;$unit.Foreground=Brush '#D4D4D8';$unit.TextTrimming='CharacterEllipsis';$unit.VerticalAlignment='Center';$unit.Margin='4,0,0,0';$unit.MaxWidth=42
+    if($null -eq $p.price){[Windows.Controls.Grid]::SetColumn($unit,0);$unit.HorizontalAlignment='Left';$unit.Margin='0';$unit.MaxWidth=120}else{[Windows.Controls.Grid]::SetColumn($unit,1)}
+    [void]$line.Children.Add($unit)
+   }
+   [void]$stack.Children.Add($line)
+  }
+  $footer.Child=$stack;[void]$g.Children.Add($footer);$b.Child=$g;return $b
  }
  function RecommendationTick{
   $active=(!$Demo -and $script:mode -eq 'receipt' -and $script:current -and $script:current.mode -eq 'receipt' -and $script:featureConnection -eq 'ok' -and $script:recMapped -and $null -ne (GetDisplayFeature 'recommendations'))
