@@ -42,7 +42,7 @@ try {
  [xml]$xaml=Get-Content -LiteralPath (Join-Path $root 'Display.xaml') -Raw -Encoding UTF8
  $reader=New-Object System.Xml.XmlNodeReader $xaml
  $win=[Windows.Markup.XamlReader]::Load($reader)
- $ui=@{}; foreach($n in 'DesignRoot','Bubbles','Receipt','Clock','Rows','ItemsScroll','ModeText','ItemCount','Discount','BonusPanel','Bonus','CashbackPanel','Cashback','AvailablePanel','Available','SpentPanel','Spent','EarnPanel','Earn','Total','Hint','Idle','Welcome','SiteQR','AdImage','AdVideo','Thanks','PaidTotal','PaidEarnPanel','PaidEarn','PaidSpentPanel','PaidSpent','BrandFallback','HeaderLogo','WelcomeLogo','ThanksLogo','PromoBorder','PromoTitle','PromoText') { $ui[$n]=$win.FindName($n) }
+ $ui=@{}; foreach($n in 'DesignRoot','Bubbles','Receipt','Clock','Rows','ItemsScroll','ModeText','ItemCount','Discount','BonusPanel','Bonus','CashbackPanel','Cashback','AvailablePanel','Available','SpentPanel','Spent','EarnPanel','Earn','Total','Hint','Idle','Welcome','SiteQR','AdImage','AdVideo','Thanks','PaidTotal','PaidEarnPanel','PaidEarn','PaidSpentPanel','PaidSpent','BrandFallback','HeaderLogo','WelcomeLogo','ThanksLogo','PromoBorder','PromoTitle','PromoText','PromoArea','PromoAmount','PromoProgress','PromoNextBorder','PromoNextTitle','PromoNextAmount','PromoNextText','PromoNextProgress','RecPanel','RecCards') { $ui[$n]=$win.FindName($n) }
  # Preserve uniform scaling while adapting the design canvas to the physical monitor aspect.
  $designHeight=720.0
  if($isDual -and $bounds.Width -gt 0){ $designHeight=1280.0 * $bounds.Height / $bounds.Width }
@@ -92,20 +92,20 @@ try {
   $g.Margin='0,0,8,0'
   $sku=PhotoSku $item
   if($script:photoEnabled){
-   $c=New-Object Windows.Controls.ColumnDefinition;$c.Width=[Windows.GridLengthConverter]::new().ConvertFromString('62');[void]$g.ColumnDefinitions.Add($c)
+   $c=New-Object Windows.Controls.ColumnDefinition;$c.Width=[Windows.GridLengthConverter]::new().ConvertFromString('46');[void]$g.ColumnDefinitions.Add($c)
   }
   if($script:photoEnabled -and $sku){
-   $frame=New-Object Windows.Controls.Border;$frame.Width=54;$frame.Height=54;$frame.CornerRadius='7';$frame.Background=[Windows.Media.Brushes]::Transparent;$frame.VerticalAlignment='Center';$frame.HorizontalAlignment='Left'
+   $frame=New-Object Windows.Controls.Border;$frame.Width=40;$frame.Height=40;$frame.CornerRadius='5';$frame.Background=[Windows.Media.Brushes]::Transparent;$frame.VerticalAlignment='Center';$frame.HorizontalAlignment='Left'
    $inner=New-Object Windows.Controls.Grid
-   $img=New-Object Windows.Controls.Image;$img.Stretch='Uniform';$img.Margin='3';[void]$inner.Children.Add($img);$frame.Child=$inner;[void]$g.Children.Add($frame)
+   $img=New-Object Windows.Controls.Image;$img.Stretch='Uniform';$img.Margin='1';[void]$inner.Children.Add($img);$frame.Child=$inner;[void]$g.Children.Add($frame)
    $path=PhotoPath $sku; LoadPhoto $img $path
    # Empty slot until an actual picture is available.
    if(!$script:photoWanted.ContainsKey($sku)){$script:photoWanted[$sku]=@{path=$path;views=@()}}
    $script:photoWanted[$sku].views+=@{img=$img}
   }
   $c=New-Object Windows.Controls.ColumnDefinition;$c.Width=[Windows.GridLengthConverter]::new().ConvertFromString('*');[void]$g.ColumnDefinitions.Add($c)
-  $t=New-Object Windows.Controls.TextBlock;$t.Text=[string]$item.name;$t.FontSize=19;$t.Foreground=Brush '#F8FAFC';$t.FontWeight='SemiBold';$t.TextWrapping='Wrap';$t.VerticalAlignment='Center';$t.MaxHeight=58;$t.TextTrimming='CharacterEllipsis';$namePanel=New-Object Windows.Controls.StackPanel;$namePanel.VerticalAlignment='Center';[void]$namePanel.Children.Add($t)
-  if($item.gift -eq $true -and $null -ne $item.sum -and [decimal]$item.sum -eq 0){$tag=New-Object Windows.Controls.TextBlock;$tag.Text='ПОДАРОК';$tag.Foreground=Brush '#34D399';$tag.FontSize=12;$tag.FontWeight='Bold';[void]$namePanel.Children.Add($tag)}
+  $t=New-Object Windows.Controls.TextBlock;$t.Text=[string]$item.name;$t.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$t.FontSize=16;$t.Foreground=Brush '#F8FAFC';$t.FontWeight='SemiBold';$t.TextWrapping='Wrap';$t.VerticalAlignment='Center';$t.MaxHeight=43;$t.TextTrimming='CharacterEllipsis';$namePanel=New-Object Windows.Controls.StackPanel;$namePanel.VerticalAlignment='Center';[void]$namePanel.Children.Add($t)
+  if($item.gift -eq $true -and $null -ne $item.sum -and [decimal]$item.sum -eq 0){$tag=New-Object Windows.Controls.TextBlock;$tag.Text='ПОДАРОК';$tag.Foreground=Brush '#34D399';$tag.FontSize=10;$tag.FontWeight='Bold';[void]$namePanel.Children.Add($tag)}
   [Windows.Controls.Grid]::SetColumn($namePanel,$g.ColumnDefinitions.Count-1);[void]$g.Children.Add($namePanel)
   [Windows.Controls.Grid]::SetColumn($g,0);[void]$grid.Children.Add($g)
  }
@@ -339,31 +339,22 @@ try{
  # Recommendations are resolved locally from the current receipt SKU list.
  function InitRecommendations {
   if($script:recPanel){return}
-  $grid=$ui.ItemsScroll.Parent
-  $row=New-Object Windows.Controls.RowDefinition;$row.Height=[Windows.GridLength]::Auto
-  $i=$grid.RowDefinitions.Count;[void]$grid.RowDefinitions.Add($row)
-  $panel=New-Object Windows.Controls.Border;$panel.CornerRadius='15';$panel.Background=Brush '#21190E';$panel.BorderBrush=Brush '#77501C';$panel.BorderThickness='1';$panel.Margin='0,6,0,0';$panel.Padding='8,5';$panel.Height=105;$panel.Visibility='Collapsed';$panel.IsHitTestVisible=$false
-  $layout=New-Object Windows.Controls.Grid;$head=New-Object Windows.Controls.RowDefinition;$head.Height=[Windows.GridLength]::new(22);[void]$layout.RowDefinitions.Add($head)
-  $body=New-Object Windows.Controls.RowDefinition;$body.Height=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$layout.RowDefinitions.Add($body)
-  $title=New-Object Windows.Controls.TextBlock;$title.Text='РЕКОМЕНДУЕМ К ПОКУПКЕ';$title.Foreground=Brush '#FBBF24';$title.FontSize=15;$title.FontWeight='Bold';[void]$layout.Children.Add($title)
-  $cards=New-Object Windows.Controls.Primitives.UniformGrid;$cards.Rows=1;$cards.Columns=3;[Windows.Controls.Grid]::SetRow($cards,1);[void]$layout.Children.Add($cards)
-  $panel.Child=$layout;[Windows.Controls.Grid]::SetRow($panel,$i);[void]$grid.Children.Add($panel)
-  $script:recPanel=$panel;$script:recCards=$cards
+  $script:recPanel=$ui.RecPanel;$script:recCards=$ui.RecCards
  }
  function MakeRecCard($p){
-  $b=New-Object Windows.Controls.Border;$b.CornerRadius='10';$b.Background=Brush '#141414';$b.Padding='5';$b.Margin='0,0,4,0'
+  $b=New-Object Windows.Controls.Border;$b.CornerRadius='7';$b.Background=Brush '#141414';$b.Padding='5,3';$b.Margin='0,0,0,4';$b.MinHeight=42
   $g=New-Object Windows.Controls.Grid
-  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(49);[void]$g.ColumnDefinitions.Add($pic)
+  $pic=New-Object Windows.Controls.ColumnDefinition;$pic.Width=[Windows.GridLength]::new(46);[void]$g.ColumnDefinitions.Add($pic)
   $col=New-Object Windows.Controls.ColumnDefinition;$col.Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);[void]$g.ColumnDefinitions.Add($col)
   $sku=PhotoSku $p
   if($script:photoEnabled -and $sku){
-   $img=New-Object Windows.Controls.Image;$img.Width=45;$img.Height=48;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
+   $img=New-Object Windows.Controls.Image;$img.Width=40;$img.Height=40;$img.Stretch='Uniform';$img.VerticalAlignment='Center';[void]$g.Children.Add($img)
    $path=PhotoPath $sku;LoadPhoto $img $path;$script:recPhotoWanted[$sku]=@{path=$path;views=@(@{img=$img})}
   }else{$pic.Width=[Windows.GridLength]::new(0)}
   $stack=New-Object Windows.Controls.StackPanel;$stack.VerticalAlignment='Center'
-  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontSize=15;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=36;[void]$stack.Children.Add($name)
+  $name=New-Object Windows.Controls.TextBlock;$name.Text=[string]$p.name;$name.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$name.FontSize=14;$name.Foreground=Brush '#F8FAFC';$name.FontWeight='SemiBold';$name.TextWrapping='Wrap';$name.TextTrimming='CharacterEllipsis';$name.MaxHeight=34;[void]$stack.Children.Add($name)
   if($p.volume){$unit=New-Object Windows.Controls.TextBlock;$unit.Text=[string]$p.volume;$unit.FontSize=11;$unit.Foreground=Brush '#A1A1AA';$unit.TextTrimming='CharacterEllipsis';[void]$stack.Children.Add($unit)}
-  if($null -ne $p.price){$price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=16;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24';$fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.Child=$price;[void]$stack.Children.Add($fit)}
+  if($null -ne $p.price){$price=New-Object Windows.Controls.TextBlock;$price.Text=Money $p.price;$price.FontSize=15;$price.FontWeight='Bold';$price.Foreground=Brush '#FBBF24';$fit=New-Object Windows.Controls.Viewbox;$fit.StretchDirection='DownOnly';$fit.HorizontalAlignment='Left';$fit.Child=$price;[void]$stack.Children.Add($fit)}
   [Windows.Controls.Grid]::SetColumn($stack,1);[void]$g.Children.Add($stack);$b.Child=$g;return $b
  }
  function RecommendationTick{
@@ -390,7 +381,7 @@ try{
   }
   $script:recPhotoWanted=@{};$script:recShown=@($selected | ForEach-Object {$_.sku});$script:recReason=if($selected.Count){'shown'}elseif(!$script:recRules.Count){'no_available_rules'}elseif(!$inReceipt.Count){'receipt_sku_missing'}else{'no_matching_rule_or_already_in_receipt'}
   if($selected.Count){
-   InitRecommendations;$script:recCards.Children.Clear();$script:recCards.Columns=$selected.Count
+   InitRecommendations;$script:recCards.Children.Clear()
    foreach($p in $selected){[void]$script:recCards.Children.Add((MakeRecCard $p))}
    $script:recPanel.Visibility='Visible';$ui.ItemsScroll.UpdateLayout();$ui.ItemsScroll.ScrollToEnd()
   }elseif($script:recPanel){$script:recPanel.Visibility='Collapsed';$script:recCards.Children.Clear()}
@@ -445,33 +436,49 @@ try{
  }
  # Test-only fixed threshold preview. Does not grant a prize or modify the receipt.
  function RenderPromo($s){
-  $ui.PromoBorder.Visibility='Collapsed'
+  $ui.PromoArea.Visibility='Collapsed';$ui.PromoNextBorder.Visibility='Collapsed'
   if((!$script:testUpdates -and !$Demo) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
   try{$total=[decimal]$s.total}catch{return}
   if($total -lt 0){return}
-  $threshold=[decimal]900
-  $remaining=[decimal]::Round(($threshold-$total),2)
-  if($remaining -gt 0){
+  $ui.PromoProgress.Value=[double][math]::Min([decimal]900,$total)
+  $ui.PromoProgress.Foreground=Brush '#FBBF24'
+  if($total -lt 900){
    $ui.PromoTitle.Text='АКЦИЯ ОТ 900 ₽'
-   $ui.PromoTitle.Foreground=Brush '#FBBF24'
-   $ui.PromoText.Text='Добавьте ещё '+(Money $remaining)+' и получите доступ к рулетке с гарантированной скидкой'
+   $ui.PromoTitle.Foreground=Brush '#FBBF24';$ui.PromoAmount.Foreground=Brush '#FBBF24'
+   $ui.PromoAmount.Text='Ещё '+(Money ([decimal]900-$total))
+   $ui.PromoText.Text='До рулетки с гарантированной скидкой'
    $ui.PromoBorder.Background=Brush '#21190E';$ui.PromoBorder.BorderBrush=Brush '#996115'
   }else{
-   $ui.PromoTitle.Text='ПОРОГ АКЦИИ ДОСТИГНУТ'
-   $ui.PromoTitle.Foreground=Brush '#34D399'
-   $ui.PromoText.Text='Чек от 900 ₽ - рулетка с гарантированной скидкой'
-   $ui.PromoBorder.Background=Brush '#12251A';$ui.PromoBorder.BorderBrush=Brush '#34D399'
+   $ui.PromoTitle.Text='АКЦИЯ ОТ 900 ₽'
+   $ui.PromoTitle.Foreground=Brush '#34D399';$ui.PromoAmount.Foreground=Brush '#34D399'
+   $ui.PromoAmount.Text='Порог достигнут'
+   $ui.PromoText.Text='Рулетка с гарантированной скидкой'
+   $ui.PromoBorder.Background=Brush '#12251A';$ui.PromoBorder.BorderBrush=Brush '#34D399';$ui.PromoProgress.Foreground=Brush '#34D399'
+   $ui.PromoNextProgress.Value=[double][math]::Min([decimal]1200,$total)
+   $ui.PromoNextProgress.Foreground=Brush '#FBBF24'
+   $ui.PromoNextTitle.Foreground=Brush '#FBBF24';$ui.PromoNextAmount.Foreground=Brush '#FBBF24'
+   $ui.PromoNextBorder.Background=Brush '#21190E';$ui.PromoNextBorder.BorderBrush=Brush '#805C29'
+   if($total -lt 1200){
+    $ui.PromoNextAmount.Text='Ещё '+(Money ([decimal]1200-$total))
+    $ui.PromoNextText.Text='До следующего порога. Условия уточняются.'
+   }else{
+    $ui.PromoNextAmount.Text='Порог достигнут'
+    $ui.PromoNextText.Text='Условия следующего предложения уточняются.'
+    $ui.PromoNextTitle.Foreground=Brush '#34D399';$ui.PromoNextAmount.Foreground=Brush '#34D399';$ui.PromoNextProgress.Foreground=Brush '#34D399'
+    $ui.PromoNextBorder.Background=Brush '#12251A';$ui.PromoNextBorder.BorderBrush=Brush '#34D399'
+   }
+   $ui.PromoNextBorder.Visibility='Visible'
   }
-  $ui.PromoBorder.Visibility='Visible'
+  $ui.PromoArea.Visibility='Visible'
  }
  function RenderReceipt($s) {
    $render=ConvertTo-Json -InputObject $s -Depth 8 -Compress
    SetMode 'receipt'; if($render -eq $script:lastRender){return}; $script:lastRender=$render
    $script:photoWanted=@{}; $ui.Rows.Children.Clear(); $items=@($s.items | Where-Object { $_ -ne $null }); $i=0
    foreach($item in $items){
-    $i++; $b=New-Object Windows.Controls.Border; $b.CornerRadius='8'; $b.Padding='7,5'; $b.Margin='0,0,0,3'; $b.Background=Brush $(if($i -eq $items.Count){'#34250F'}elseif($i%2 -eq 0){'#191919'}else{'#121212'})
-    $g=New-Object Windows.Controls.Grid; foreach($w in @('*','135','80','145')){ $c=New-Object Windows.Controls.ColumnDefinition; $c.Width=[Windows.GridLengthConverter]::new().ConvertFromString($w); [void]$g.ColumnDefinitions.Add($c) }
-    AddProduct $g $item; AddCell $g 1 (Money $item.price) 18 '#D4D4D8' $false; AddCell $g 2 (Qty $item.quantity) 19 '#F8FAFC' $false; AddCell $g 3 (Money $item.sum) 20 '#FBBF24' $true
+    $i++; $b=New-Object Windows.Controls.Border; $b.CornerRadius='6'; $b.Padding='5,2'; $b.Margin='0,0,0,2'; $b.Background=Brush $(if($i -eq $items.Count){'#34250F'}elseif($i%2 -eq 0){'#191919'}else{'#121212'})
+    $g=New-Object Windows.Controls.Grid; foreach($w in @('*','125','72','135')){ $c=New-Object Windows.Controls.ColumnDefinition; $c.Width=[Windows.GridLengthConverter]::new().ConvertFromString($w); [void]$g.ColumnDefinitions.Add($c) }
+    AddProduct $g $item; AddCell $g 1 (Money $item.price) 16 '#D4D4D8' $false; AddCell $g 2 (Qty $item.quantity) 17 '#F8FAFC' $false; AddCell $g 3 (Money $item.sum) 17 '#FBBF24' $true
     $b.Child=$g; [void]$ui.Rows.Children.Add($b)
    }
    $ui.ItemCount.Text=[string]$items.Count; $ui.Discount.Text=Money $s.discount; $ui.Total.Text=Money $s.total
@@ -482,7 +489,7 @@ try{
    Metric 'AvailablePanel' 'Available' $s.bonus_available_amount 'money'
    Metric 'SpentPanel' 'Spent' $s.bonus_spent_amount 'money'
    Metric 'EarnPanel' 'Earn' $s.bonus_expected
-   try{RenderPromo $s}catch{$ui.PromoBorder.Visibility='Collapsed';Log ('Promo: '+$_.Exception.Message)}
+   try{RenderPromo $s}catch{$ui.PromoArea.Visibility='Collapsed';Log ('Promo: '+$_.Exception.Message)}
    $ui.ItemsScroll.UpdateLayout(); $ui.ItemsScroll.ScrollToEnd()
  }
  function ReadState([string]$path,[datetime]$prev) {
