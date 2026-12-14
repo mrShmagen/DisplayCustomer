@@ -35,6 +35,29 @@ jobs:
           $out = Join-Path $PWD 'publish-output'
           $dest = Join-Path $out $version
           [void][IO.Directory]::CreateDirectory($dest)
+          # Parse the actual WPF object tree, not just XML. Reject invalid properties before signing.
+          Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+          if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'WPF validation requires STA' }
+          $xmlPath = Join-Path $src 'Display.xaml'
+          $reader = [System.Xml.XmlReader]::Create($xmlPath)
+          try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
+          if ($window -isnot [Windows.Window]) { throw 'Expected WPF window' }
+          foreach ($n in @('DesignRoot','Receipt','ItemsScroll','Rows','Total','PromoArea','PromoBorder','PromoNextBorder','PromoProgress','PromoNextProgress','RecPanel','RecCards','Idle','Thanks')) {
+            if ($null -eq $window.FindName($n)) { throw ('Missing WPF name: ' + $n) }
+          }
+          $window.FindName('Idle').Visibility = 'Collapsed'
+          $window.FindName('Receipt').Visibility = 'Visible'
+          $window.FindName('PromoArea').Visibility = 'Visible'
+          $window.FindName('PromoNextBorder').Visibility = 'Visible'
+          $window.FindName('RecPanel').Visibility = 'Visible'
+          $root = $window.FindName('DesignRoot')
+          foreach ($height in @(720,960)) {
+            $root.Height = $height
+            $root.Measure([Windows.Size]::new(1280,$height))
+            $root.Arrange([Windows.Rect]::new(0,0,1280,$height))
+            $root.UpdateLayout()
+          }
+          Write-Host 'WPF XAML load and layout passed'
           $files = @()
           foreach ($name in @('Display.ps1','Display.xaml','AdWorker.ps1','PhotoWorker.ps1','logo.png','site-qr.png')) {
             $path = Join-Path $src $name

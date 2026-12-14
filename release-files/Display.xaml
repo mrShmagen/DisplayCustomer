@@ -2,7 +2,7 @@
  <Viewbox Stretch="Uniform"><Grid x:Name="DesignRoot" Width="1280" Height="720" ClipToBounds="True">
   <Grid.Background><RadialGradientBrush Center="0.85,0.12" GradientOrigin="0.85,0.12" RadiusX="0.95" RadiusY="0.95"><GradientStop Color="#382008" Offset="0"/><GradientStop Color="#110D08" Offset="0.48"/><GradientStop Color="#050505" Offset="1"/></RadialGradientBrush></Grid.Background>
   <Canvas x:Name="Bubbles" IsHitTestVisible="False" Opacity="0.35"/>
-  <Grid x:Name="Receipt" Margin="20,12,20,12" Visibility="Collapsed" FontFamily="Bahnschrift, Segoe UI">
+  <Grid x:Name="Receipt" Margin="20,12,20,12" Visibility="Collapsed" TextElement.FontFamily="Bahnschrift, Segoe UI">
    <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="318"/></Grid.ColumnDefinitions>
    <StackPanel Orientation="Horizontal" Grid.ColumnSpan="2" VerticalAlignment="Top"><Grid Width="35" Height="35"><Border x:Name="BrandFallback" CornerRadius="9" Background="#F59E0B"><TextBlock Text="П" FontSize="23" FontWeight="Bold" Foreground="#111111" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Image x:Name="HeaderLogo" Visibility="Collapsed" Stretch="Uniform"/></Grid><StackPanel Margin="9,0,0,0"><TextBlock Text="ПИВЛЯНДИЯ" FontSize="23" FontWeight="Bold" Foreground="#FBBF24"/><TextBlock Text="ВАШИ ПОКУПКИ" Foreground="#A1A1AA" FontSize="10" FontWeight="SemiBold"/></StackPanel></StackPanel>
