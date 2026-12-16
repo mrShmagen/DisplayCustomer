@@ -495,47 +495,78 @@ try{
   }
   $ui.PromoArea.Visibility='Visible'
  }
- # Test-only visual wheel: the display never writes discounts or payment commands to 1C.
+ # 1C owns the result and the actual discount. The display is read-only.
  $script:wheelSectors=@(1,3,2,1,4,2,1,3,2,5,1,4,2,3,1)
  $script:wheelUsed=$false;$script:wheelArmed=$false;$script:wheelPhase='hidden'
  $script:wheelStarted=[datetime]::MinValue;$script:wheelEnds=[datetime]::MinValue
- $script:wheelResult=0;$script:wheelAngle=0
+ $script:wheelResult=0;$script:wheelAngle=0;$script:wheelConfirmed=$false
+ $script:wheelAmount=0;$script:wheelActiveDraw=''
+ $script:wheelSeenFile=Join-Path $root 'wheel-seen.txt'
+ $script:wheelSeen=''
+ try{if(Test-Path -LiteralPath $script:wheelSeenFile){$script:wheelSeen=[IO.File]::ReadAllText($script:wheelSeenFile).Trim()}}catch{}
+ function GetConfirmedWheel($s) {
+  # Only an explicitly applied, current-check result from 1C may be shown.
+  if($s.mode -cne 'payment' -or $null -eq $s.wheel -or @($s.items | Where-Object {$_ -ne $null}).Count -eq 0){return}
+  $w=$s.wheel
+  if($w.status -cne 'applied' -or [string]$s.receipt_id -cnotmatch '^[0-9a-fA-F-]{36}$' -or [string]$w.receipt_id -cne [string]$s.receipt_id -or [string]$w.draw_id -cnotmatch '^[0-9a-fA-F-]{36}$'){return}
+  $id=[guid]::Empty;$receipt=[guid]::Empty
+  if(![guid]::TryParseExact([string]$w.draw_id,'D',[ref]$id) -or $id -eq [guid]::Empty -or ![guid]::TryParseExact([string]$s.receipt_id,'D',[ref]$receipt) -or $receipt -eq [guid]::Empty){return}
+  try{
+   if($null -eq $w.sector -or $null -eq $w.percent -or $null -eq $w.amount -or $null -eq $w.eligible_total -or $null -eq $s.discount){return}
+   $sector=[decimal]$w.sector;$percent=[decimal]$w.percent;$amount=[decimal]$w.amount;$eligible=[decimal]$w.eligible_total
+   if($sector -lt 0 -or $sector -gt 14 -or $sector -ne [math]::Truncate($sector) -or $percent -ne $script:wheelSectors[[int]$sector] -or $eligible -lt 700 -or $amount -le 0 -or $amount -gt [decimal]$s.discount){return}
+   return @{id=$id.ToString('D');sector=[int]$sector;percent=[int]$percent;amount=$amount}
+  }catch{return}
+ }
  function HideTestWheel {
   if($script:wheelPhase -ne 'hidden'){
    $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
    $ui.WheelOverlay.Visibility='Collapsed';$script:wheelPhase='hidden'
   }
  }
- function StartTestWheel {
-  # Uniform selection of one of the 15 physical sectors, without modulo bias.
-  $random=[Security.Cryptography.RandomNumberGenerator]::Create()
-  try{$bytes=New-Object byte[] 1;do{$random.GetBytes($bytes)}while($bytes[0] -ge 240);$idx=[int]($bytes[0] % 15)}finally{$random.Dispose()}
+ function StartWheel([int]$idx,[bool]$confirmed,[decimal]$amount=0) {
   $script:wheelUsed=$true;$script:wheelArmed=$false
+  $script:wheelConfirmed=$confirmed;$script:wheelAmount=$amount
   $script:wheelResult=$script:wheelSectors[$idx]
   $script:wheelAngle=[double](1800+((360-$idx*24)%360))
   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
   $ui.WheelRotation.Angle=0
   $ui.WheelHeadline.Text='Колесо вращается...';$ui.WheelHeadline.Foreground=Brush '#FBBF24'
-  $ui.WheelDetail.Text='Гарантированная скидка от 1 до 5%'
+  $ui.WheelDetail.Text=if($confirmed){'Скидка уже учтена в чеке'}else{'Демонстрация рулетки'}
   $ui.WheelOverlay.Visibility='Visible'
   $anim=New-Object Windows.Media.Animation.DoubleAnimation
   $anim.From=0;$anim.To=$script:wheelAngle;$anim.Duration=[Windows.Duration]::new([TimeSpan]::FromSeconds(5))
   $ease=New-Object Windows.Media.Animation.CubicEase;$ease.EasingMode='EaseOut';$anim.EasingFunction=$ease
   $script:wheelStarted=[datetime]::UtcNow;$script:wheelEnds=$script:wheelStarted.AddSeconds(8);$script:wheelPhase='spinning'
   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$anim)
-  Log ('Test wheel: selected sector '+$idx+', '+$script:wheelResult+'%; no checkout modification')
+ }
+ function StartTestWheel {
+  # Random selection is for visual-only demo or legacy isolated test channel.
+  $random=[Security.Cryptography.RandomNumberGenerator]::Create()
+  try{$bytes=New-Object byte[] 1;do{$random.GetBytes($bytes)}while($bytes[0] -ge 240);$idx=[int]($bytes[0] % 15)}finally{$random.Dispose()}
+  StartWheel $idx $false
  }
  function ObserveTestWheel($s) {
-  if(!$script:testUpdates -and !$Demo){return}
-  if($s.mode -eq 'receipt'){
-   HideTestWheel
-   if(!$script:wheelUsed){$script:wheelArmed=$true}
+  if($Demo -or ($script:testUpdates -and $null -eq $s.wheel -and [string]::IsNullOrWhiteSpace([string]$s.receipt_id))){
+   if($s.mode -eq 'receipt'){HideTestWheel;if(!$script:wheelUsed){$script:wheelArmed=$true};return}
+   if($s.mode -eq 'payment' -and !$script:wheelUsed -and $script:wheelArmed -and [decimal]$s.total -ge 700){StartTestWheel}
    return
   }
-  if($s.mode -ne 'payment' -or $script:wheelUsed -or !$script:wheelArmed){return}
-  try{$total=[decimal]$s.total}catch{return}
-  if($total -lt 900 -or @($s.items | Where-Object {$_ -ne $null}).Count -eq 0){return}
-  StartTestWheel
+  $w=GetConfirmedWheel $s
+  if(!$w){HideTestWheel;$script:wheelActiveDraw='';return}
+  if($script:wheelActiveDraw -eq $w.id){$script:wheelAmount=$w.amount;return}
+  HideTestWheel
+  $script:wheelActiveDraw=$w.id
+  if($script:wheelSeen -eq $w.id){return}
+  # Mark before animation: restart cannot redraw the same confirmed event.
+  $script:wheelSeen=$w.id
+  try{
+   $tmp=$script:wheelSeenFile+'.tmp'
+   [IO.File]::WriteAllText($tmp,$w.id,[Text.Encoding]::ASCII)
+   if([IO.File]::Exists($script:wheelSeenFile)){[IO.File]::Replace($tmp,$script:wheelSeenFile,$null)}else{[IO.File]::Move($tmp,$script:wheelSeenFile)}
+  }catch{Log ('Wheel marker: '+$_.Exception.Message);return}
+  StartWheel $w.sector $true $w.amount
+  Log ('Confirmed wheel: '+$w.id+' sector '+$w.sector)
  }
  function TestWheelTick([datetime]$now){
   if($script:wheelPhase -eq 'hidden'){return}
@@ -545,7 +576,7 @@ try{
    $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
    $ui.WheelRotation.Angle=$script:wheelAngle
    $ui.WheelHeadline.Text='Выпало '+$script:wheelResult+'%';$ui.WheelHeadline.Foreground=Brush '#34D399'
-   $ui.WheelDetail.Text='Тестовый результат. Сумма чека не изменена.'
+   $ui.WheelDetail.Text=if($script:wheelConfirmed){'Скидка '+(Money $script:wheelAmount)+' уже в чеке'}else{'Демонстрация. Сумма чека не изменена.'}
    $script:wheelPhase='result'
   }
  }

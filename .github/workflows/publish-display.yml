@@ -97,6 +97,41 @@ jobs:
           for ($i=1;$i -le 5;$i++) {
             if (@($sectors | Where-Object { [string]$_.Tag -eq [string]$i }).Count -ne (6-$i)) { throw ('Wrong sector distribution: '+$i) }
           }
+          # Validate exact results from 1C: no display-side draw in live mode.
+          & {
+            $tokens=$null; $errors=$null
+            $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $src 'Display.ps1'),[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ('Display syntax: ' + ($errors -join '; ')) }
+            $validator=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'GetConfirmedWheel'},$true)
+            if (!$validator) { throw 'Missing 1C wheel validator' }
+            . ([scriptblock]::Create($validator.Extent.Text))
+            $script:wheelSectors=@(1,3,2,1,4,2,1,3,2,5,1,4,2,3,1)
+            for ($i=0;$i -lt 15;$i++) {
+              if ([int]$sectors[$i].Tag -ne $script:wheelSectors[$i]) { throw "Wheel sector mapping mismatch: $i" }
+            }
+            $receipt=[guid]::NewGuid().ToString()
+            $draw=[guid]::NewGuid().ToString()
+            $state=@{mode='payment';receipt_id=$receipt;items=@(@{name='Test'});discount=50;wheel=@{status='applied';receipt_id=$receipt;draw_id=$draw;sector=9;percent=5;amount=35;eligible_total=700}}
+            $valid=GetConfirmedWheel $state
+            if (!$valid -or $valid.id -ne $draw -or $valid.sector -ne 9 -or $valid.amount -ne 35) { throw 'Rejects valid confirmed result' }
+            $state.wheel.eligible_total=699.99
+            if (GetConfirmedWheel $state) { throw 'Accepted below-threshold draw' }
+            $state.wheel.eligible_total=700
+            $state.wheel.percent=4
+            if (GetConfirmedWheel $state) { throw 'Accepted incoherent sector' }
+            $state.wheel.percent=5
+            $state.wheel.amount=51
+            if (GetConfirmedWheel $state) { throw 'Accepted discount not included in total' }
+            $state.wheel.amount=35
+            $state.wheel.receipt_id=[guid]::NewGuid().ToString()
+            if (GetConfirmedWheel $state) { throw 'Accepted another receipt' }
+            $state.wheel.receipt_id=$receipt
+            $state.wheel.status='pending'
+            if (GetConfirmedWheel $state) { throw 'Accepted unapplied discount' }
+            $state.wheel=$null
+            if (GetConfirmedWheel $state) { throw 'Accepted legacy state without result' }
+            Write-Host '1C-confirmed wheel contract passed'
+          }
           $rotation = $window.FindName('WheelRotation')
           if ($rotation -isnot [Windows.Media.RotateTransform]) { throw 'Wheel rotation not available' }
           $window.FindName('WheelOverlay').Visibility = 'Visible'
