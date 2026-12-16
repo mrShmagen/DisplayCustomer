@@ -461,22 +461,22 @@ try{
  # Test-only fixed threshold preview. Does not grant a prize or modify the receipt.
  function RenderPromo($s){
   $ui.PromoArea.Visibility='Collapsed';$ui.PromoNextBorder.Visibility='Collapsed'
-  if((!$script:testUpdates -and !$Demo) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
+  if((!$Demo -and ![string]::IsNullOrWhiteSpace([string]$s.receipt_id)) -or (!$script:testUpdates -and !$Demo) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
   try{$total=[decimal]$s.total}catch{return}
   if($total -lt 0){return}
-  $ui.PromoProgress.Value=[double][math]::Min([decimal]900,$total)
+  $ui.PromoProgress.Value=[double][math]::Min([decimal]700,$total)
   $ui.PromoProgress.Foreground=Brush '#FBBF24'
-  if($total -lt 900){
-   $ui.PromoTitle.Text='АКЦИЯ ОТ 900 ₽'
+  if($total -lt 700){
+   $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
    $ui.PromoTitle.Foreground=Brush '#FBBF24';$ui.PromoAmount.Foreground=Brush '#FBBF24'
-   $ui.PromoAmount.Text='Ещё '+(Money ([decimal]900-$total))
-   $ui.PromoText.Text='До рулетки с гарантированной скидкой'
+   $ui.PromoAmount.Text='Ещё '+(Money ([decimal]700-$total))
+   $ui.PromoText.Text='До демонстрации рулетки'
    $ui.PromoBorder.Background=Brush '#21190E';$ui.PromoBorder.BorderBrush=Brush '#996115'
   }else{
-   $ui.PromoTitle.Text='АКЦИЯ ОТ 900 ₽'
+   $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
    $ui.PromoTitle.Foreground=Brush '#34D399';$ui.PromoAmount.Foreground=Brush '#34D399'
    $ui.PromoAmount.Text='Порог достигнут'
-   $ui.PromoText.Text='Рулетка с гарантированной скидкой'
+   $ui.PromoText.Text='Демонстрация рулетки'
    $ui.PromoBorder.Background=Brush '#12251A';$ui.PromoBorder.BorderBrush=Brush '#34D399';$ui.PromoProgress.Foreground=Brush '#34D399'
    $ui.PromoNextProgress.Value=[double][math]::Min([decimal]1200,$total)
    $ui.PromoNextProgress.Foreground=Brush '#FBBF24'
