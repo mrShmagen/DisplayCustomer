@@ -224,13 +224,13 @@ try {
   }
  }
  # Stage 1.1: centrally configured checkout modules. No UI or checkout side effects yet.
- # Test channel only. An unreachable/invalid feed cannot enable any module.
+ # Wheel settings are central on all updated clients; recommendations retain test-channel gating.
  $script:featureNames=@('recommendations','thresholds','purchase_info','wheel')
  $script:featureSettings=@{};$script:featureShop='';$script:featureJob=$null;$script:featureRunspace=$null
  $script:featureNext=[datetime]::MinValue;$script:featureReceived=[datetime]::MinValue
  $script:featureStatusKey='';$script:featureConnection='waiting'
  $script:recRules=@();$script:recMapped=$false;$script:recPhotoWanted=@{};$script:recKey='';$script:recPanel=$null;$script:recCards=$null;$script:recShown=@();$script:recReason='waiting';$script:recReceiptSkus=@();$script:recTriggerCounts=@();$script:recServerReason='';$script:recError=''
- if(!$Demo -and $script:testUpdates){
+ if(!$Demo){
   try{
    $fc=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $root 'ad-config.json'),[Text.Encoding]::UTF8))
    if($fc.shop -is [string] -and $fc.shop -cin @('00П1','00П2','00П3','00ПБ','00PG','00P5','00P7')){$script:featureShop=$fc.shop}
@@ -261,6 +261,39 @@ try{
   if(($null -ne $x.start -and $epoch -lt [long]$x.start) -or ($null -ne $x.end -and $epoch -ge [long]$x.end)){return}
   return $x
  }
+ function GetWheelThreshold {
+  if($Demo){return [decimal]700}
+  if($script:featureConnection -ne 'ok' -or ([datetime]::UtcNow-$script:featureReceived).TotalSeconds -ge 90){return}
+  $x=GetDisplayFeature 'wheel'
+  if($null -ne $x -and $null -ne $x.threshold){return [decimal]$x.threshold}
+ }
+ $script:wheelSettingsKey='';$script:wheelPromoKey=''
+ function PublishWheelSettings {
+  if($Demo){return}
+  $threshold=GetWheelThreshold
+  $validUntil=[long]0
+  if($null -ne $threshold){
+   $epoch=[datetime]::new(1970,1,1,0,0,0,[DateTimeKind]::Utc)
+   $validUntil=[long][math]::Floor(($script:featureReceived.AddSeconds(90)-$epoch).TotalSeconds)
+   $end=$script:featureSettings['wheel'].end
+   if($null -ne $end){$validUntil=[math]::Min($validUntil,[long]$end)}
+  }
+  $settings=[ordered]@{version=1;shop=$script:featureShop;enabled=($null -ne $threshold);threshold=$(if($null -ne $threshold){$threshold}else{700});valid_until=$validUntil}
+  $json=ConvertTo-Json -InputObject $settings -Compress
+  if($json -cne $script:wheelSettingsKey){
+   try{
+    $file=Join-Path $root 'wheel-settings.json';$tmp=$file+'.tmp'
+    [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+    if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,$null)}else{[IO.File]::Move($tmp,$file)}
+    $script:wheelSettingsKey=$json
+   }catch{Log ('Wheel settings write: '+$_.Exception.Message)}
+  }
+  $promoKey=[string]$threshold
+  if($promoKey -cne $script:wheelPromoKey){
+   $script:wheelPromoKey=$promoKey
+   if($script:mode -eq 'receipt' -and $script:current){RenderPromo $script:current}
+  }
+ }
  function FeatureStatus([bool]$force=$false){
   $status=[ordered]@{}
   foreach($name in $script:featureNames){
@@ -268,6 +301,8 @@ try{
    $active=$null -ne (GetDisplayFeature $name)
    $status[$name]=[ordered]@{active=$active;configured=($null -ne $x -and $x.enabled -eq $true);priority=$(if($x){$x.priority}else{100})}
   }
+  $status['wheel'].active=$null -ne (GetWheelThreshold)
+  $status['wheel']['threshold']=GetWheelThreshold
   $connection=$script:featureConnection
   if($script:featureReceived -ne [datetime]::MinValue -and ([datetime]::UtcNow-$script:featureReceived).TotalMinutes -ge 10){$connection='expired'}
   $key=ConvertTo-Json -InputObject @{connection=$connection;features=$status} -Depth 5 -Compress
@@ -281,7 +316,7 @@ try{
   }
  }
  function FeatureTick([datetime]$now){
-  if(!$script:featureShop){return}
+  if(!$script:featureShop){PublishWheelSettings;return}
   $changed=$false
   if($script:featureJob -and $script:featureJob.async.IsCompleted){
    $j=$script:featureJob
@@ -302,6 +337,11 @@ try{
       if($null -ne $v -and $v -isnot [int] -and $v -isnot [long]){throw 'Invalid schedule'}
      }
      if($null -ne $x.start -and $null -ne $x.end -and $x.start -ge $x.end){throw 'Invalid feature interval'}
+     if($name -eq 'wheel'){
+      # Legacy site responses cannot enable the new cash-register integration.
+      if(!$x.PSObject.Properties['threshold']){$x.enabled=$false;$x | Add-Member -NotePropertyName threshold -NotePropertyValue 700}
+      if(($x.threshold -isnot [int] -and $x.threshold -isnot [long]) -or $x.threshold -lt 1 -or $x.threshold -gt 1000000){throw 'Invalid wheel threshold'}
+     }
      $validated[$name]=$x
     }
     $script:recRules=@();$script:recMapped=$false;$script:recTriggerCounts=@();$script:recServerReason=[string]$m.recommendations.reason;$script:recError=''
@@ -334,6 +374,7 @@ try{
     try{[void]$ps.AddScript($script:featureWorker).AddArgument($script:featureShop);$script:featureJob=@{ps=$ps;async=$ps.BeginInvoke()}}catch{$ps.Dispose();throw}
    }catch{$script:featureConnection='offline';$script:featureNext=$now.AddSeconds(30)}
   }
+  PublishWheelSettings
   FeatureStatus $changed
  }
  # Recommendations are resolved locally from the current receipt SKU list.
@@ -382,7 +423,7 @@ try{
   $footer.Child=$stack;[void]$g.Children.Add($footer);$b.Child=$g;return $b
  }
  function RecommendationTick{
-  $active=(!$Demo -and $script:mode -eq 'receipt' -and $script:current -and $script:current.mode -eq 'receipt' -and $script:featureConnection -eq 'ok' -and $script:recMapped -and $null -ne (GetDisplayFeature 'recommendations'))
+  $active=(!$Demo -and $script:testUpdates -and $script:mode -eq 'receipt' -and $script:current -and $script:current.mode -eq 'receipt' -and $script:featureConnection -eq 'ok' -and $script:recMapped -and $null -ne (GetDisplayFeature 'recommendations'))
   if(!$active){
    $reason=if($Demo){'demo'}elseif(!$script:featureShop){'shop_not_configured'}elseif($script:mode -ne 'receipt' -or !$script:current -or $script:current.mode -ne 'receipt'){'no_active_receipt'}elseif($script:featureConnection -ne 'ok'){'feed_offline'}elseif($null -eq (GetDisplayFeature 'recommendations')){'module_disabled_or_outside_schedule'}elseif(!$script:recMapped){'shop_not_mapped_or_invalid_feed'}else{'inactive'}
    $changed=($reason -cne $script:recReason -or $script:recKey -ne '')
@@ -473,22 +514,25 @@ try{
   Metric 'PaidSpentPanel' 'PaidSpent' $s.bonus_spent_amount 'money'
   SetMode 'paid'
  }
- # Test-only fixed threshold preview. Does not grant a prize or modify the receipt.
+ # Central wheel threshold preview. Does not grant a prize or modify the receipt.
  function RenderPromo($s){
   $ui.PromoArea.Visibility='Collapsed';$ui.PromoNextBorder.Visibility='Collapsed'
-  if((!$script:testUpdates -and !$Demo -and !(Test-Path -LiteralPath (Join-Path $root 'enable-wheel.flag'))) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
+  $threshold=GetWheelThreshold
+  if($null -eq $threshold -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
+  $ui.PromoProgress.Value=0
+  $ui.PromoProgress.Maximum=[double]$threshold
   try{$total=if($null -ne $s.wheel_eligible_total){[decimal]$s.wheel_eligible_total}else{[decimal]$s.total}}catch{return}
   if($total -lt 0){return}
-  $ui.PromoProgress.Value=[double][math]::Min([decimal]700,$total)
+  $ui.PromoProgress.Value=[double][math]::Min($threshold,$total)
   $ui.PromoProgress.Foreground=Brush '#FBBF24'
-  if($total -lt 700){
-   $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
+  if($total -lt $threshold){
+   $ui.PromoTitle.Text=('АКЦИЯ ОТ '+$threshold.ToString('0')+' ₽')
    $ui.PromoTitle.Foreground=Brush '#FBBF24';$ui.PromoAmount.Foreground=Brush '#FBBF24'
-   $ui.PromoAmount.Text='Ещё '+(Money ([decimal]700-$total))
+   $ui.PromoAmount.Text='Ещё '+(Money ($threshold-$total))
    $ui.PromoText.Text='До участия в рулетке'
    $ui.PromoBorder.Background=Brush '#21190E';$ui.PromoBorder.BorderBrush=Brush '#996115'
   }else{
-   $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
+   $ui.PromoTitle.Text=('АКЦИЯ ОТ '+$threshold.ToString('0')+' ₽')
    $ui.PromoTitle.Foreground=Brush '#34D399';$ui.PromoAmount.Foreground=Brush '#34D399'
    $ui.PromoAmount.Text='Порог достигнут'
    $ui.PromoText.Text='Рулетка при оплате'
@@ -506,7 +550,7 @@ try{
     $ui.PromoNextTitle.Foreground=Brush '#34D399';$ui.PromoNextAmount.Foreground=Brush '#34D399';$ui.PromoNextProgress.Foreground=Brush '#34D399'
     $ui.PromoNextBorder.Background=Brush '#12251A';$ui.PromoNextBorder.BorderBrush=Brush '#34D399'
    }
-   $ui.PromoNextBorder.Visibility='Visible'
+   if($threshold -lt 1200){$ui.PromoNextBorder.Visibility='Visible'}
   }
   $ui.PromoArea.Visibility='Visible'
  }
@@ -531,7 +575,9 @@ try{
   try{
    if($null -eq $w.sector -or $null -eq $w.percent -or $null -eq $w.amount -or $null -eq $w.eligible_total -or $null -eq $s.discount){return}
    $sector=[decimal]$w.sector;$percent=[decimal]$w.percent;$amount=[decimal]$w.amount;$eligible=[decimal]$w.eligible_total
-   if($sector -lt 0 -or $sector -gt 14 -or $sector -ne [math]::Truncate($sector) -or $percent -ne $script:wheelSectors[[int]$sector] -or $eligible -lt 700){return}
+   $threshold=if($null -ne $w.threshold){[decimal]$w.threshold}else{[decimal]700}
+   if($threshold -lt 1 -or $threshold -gt 1000000 -or $threshold -ne [math]::Truncate($threshold)){return}
+   if($sector -lt 0 -or $sector -gt 14 -or $sector -ne [math]::Truncate($sector) -or $percent -ne $script:wheelSectors[[int]$sector] -or $eligible -lt $threshold){return}
    if($w.status -ceq 'applied' -and ($amount -le 0 -or $amount -gt [decimal]$s.discount)){return}
    if($w.status -ceq 'pending' -and $amount -ne 0){return}
    return @{id=$id.ToString('D');sector=[int]$sector;percent=[int]$percent;amount=$amount;status=[string]$w.status}
