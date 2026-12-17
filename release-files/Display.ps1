@@ -505,10 +505,11 @@ try{
  $script:wheelSeenFile=Join-Path $root 'wheel-seen.txt'
  $script:wheelSeen=''
  try{if(Test-Path -LiteralPath $script:wheelSeenFile){$script:wheelSeen=[IO.File]::ReadAllText($script:wheelSeenFile).Trim()}}catch{}
- function GetWheelEvent($s) {
+ function GetConfirmedWheel($s,[bool]$allowPending=$false) {
   # Pending determines the animation only; applied alone confirms the discount.
   if($s.mode -cne 'payment' -or $null -eq $s.wheel -or @($s.items | Where-Object {$_ -ne $null}).Count -eq 0){return}
   $w=$s.wheel
+  if($w.status -ceq 'pending' -and !$allowPending){return}
   if($w.status -cnotin @('pending','applied') -or [string]$s.receipt_id -cnotmatch '^[0-9a-fA-F-]{36}$' -or [string]$w.receipt_id -cne [string]$s.receipt_id -or [string]$w.draw_id -cnotmatch '^[0-9a-fA-F-]{36}$'){return}
   $id=[guid]::Empty;$receipt=[guid]::Empty
   if(![guid]::TryParseExact([string]$w.draw_id,'D',[ref]$id) -or $id -eq [guid]::Empty -or ![guid]::TryParseExact([string]$s.receipt_id,'D',[ref]$receipt) -or $receipt -eq [guid]::Empty){return}
@@ -555,7 +556,7 @@ try{
    if($s.mode -eq 'payment' -and !$script:wheelUsed -and $script:wheelArmed -and [decimal]$s.total -ge 700){StartTestWheel}
    return
   }
-  $w=GetWheelEvent $s
+  $w=GetConfirmedWheel $s $true
   if(!$w){HideTestWheel;$script:wheelActiveDraw='';return}
   if($script:wheelActiveDraw -eq $w.id){
    if($w.status -ceq 'applied'){$script:wheelAmount=$w.amount;$script:wheelConfirmed=$true}
