@@ -522,6 +522,68 @@ try{
    return @{id=$id.ToString('D');sector=[int]$sector;percent=[int]$percent;amount=$amount;status=[string]$w.status}
   }catch{return}
  }
+ $script:winLayer=New-Object Windows.Controls.Grid
+ $script:winLayer.Background=Brush '#F205100A'
+ $script:winLayer.Visibility='Collapsed';$script:winLayer.IsHitTestVisible=$false
+ $script:winCanvas=New-Object Windows.Controls.Canvas
+ [void]$script:winLayer.Children.Add($script:winCanvas)
+ $fit=New-Object Windows.Controls.Viewbox
+ $fit.Width=1080;$fit.Height=$designHeight*0.83
+ $fit.HorizontalAlignment='Center';$fit.VerticalAlignment='Center'
+ $fit.RenderTransformOrigin=[Windows.Point]::new(0.5,0.5)
+ $script:winScale=New-Object Windows.Media.ScaleTransform
+ $script:winRotate=New-Object Windows.Media.RotateTransform
+ $tg=New-Object Windows.Media.TransformGroup
+ [void]$tg.Children.Add($script:winScale);[void]$tg.Children.Add($script:winRotate)
+ $fit.RenderTransform=$tg
+ $script:winNumber=New-Object Windows.Controls.TextBlock
+ $script:winNumber.FontWeight='Black';$script:winNumber.FontSize=320
+ $script:winNumber.Foreground=Brush '#42FF79'
+ $glow=New-Object Windows.Media.Effects.DropShadowEffect
+ $glow.Color=[Windows.Media.ColorConverter]::ConvertFromString('#24FF65')
+ $glow.ShadowDepth=0;$glow.BlurRadius=32;$glow.Opacity=0.95
+ $script:winNumber.Effect=$glow;$fit.Child=$script:winNumber
+ [void]$script:winLayer.Children.Add($fit)
+ [Windows.Controls.Panel]::SetZIndex($script:winLayer,1000)
+ [void]$ui.DesignRoot.Children.Add($script:winLayer)
+ $script:winParticles=@()
+ function ShowWinEffect([datetime]$now){
+  $script:winNumber.Text=([string]$script:wheelResult)+'%'
+  $script:winEffectStart=$now
+  $script:winScale.ScaleX=0;$script:winScale.ScaleY=0;$script:winRotate.Angle=0
+  $script:winLayer.Opacity=1;$script:winLayer.Visibility='Visible'
+  $script:winCanvas.Children.Clear();$script:winParticles=@()
+  $random=[Random]::new()
+  $count=if($script:wheelResult -eq 5){84}else{48}
+  for($j=0;$j -lt $count;$j++){
+   $p=New-Object Windows.Shapes.Rectangle
+   $p.Width=$random.Next(5,13);$p.Height=$random.Next(8,19)
+   $p.Fill=Brush (@('#FFD65A','#FBBF24','#42FF79','#B8FFCE')[$j%4])
+   $p.Opacity=0;$p.RenderTransformOrigin=[Windows.Point]::new(0.5,0.5)
+   $rot=New-Object Windows.Media.RotateTransform;$p.RenderTransform=$rot
+   [void]$script:winCanvas.Children.Add($p)
+   $a=$random.NextDouble()*2*[math]::PI;$v=$random.Next(100,420)
+   $script:winParticles+=@{shape=$p;rot=$rot;vx=([math]::Cos($a)*$v);vy=([math]::Sin($a)*$v);spin=$random.Next(-240,241);delay=($random.NextDouble()*2)}
+  }
+ }
+ function WinEffectTick([datetime]$now){
+  if($script:winLayer.Visibility -ne 'Visible'){return}
+  $t=($now-$script:winEffectStart).TotalSeconds
+  if($t -ge 7){$script:winLayer.Visibility='Collapsed';$script:winCanvas.Children.Clear();$script:winParticles=@();return}
+  $u=[math]::Min(1,[math]::Max(0,$t/1.15))
+  $scale=if($u -ge 1){1}else{1-[math]::Exp(-5*$u)*[math]::Cos(12*$u)}
+  $script:winScale.ScaleX=$scale;$script:winScale.ScaleY=$scale
+  $script:winRotate.Angle=360*(1-[math]::Pow(1-$u,3))
+  $script:winLayer.Opacity=[math]::Min(1,[math]::Max(0,(7-$t)/0.65))
+  foreach($p in $script:winParticles){
+   $age=$t-$p.delay
+   if($age -lt 0){continue}
+   $p.shape.Opacity=[math]::Max(0,1-$age/4.5)
+   [Windows.Controls.Canvas]::SetLeft($p.shape,640+$p.vx*$age)
+   [Windows.Controls.Canvas]::SetTop($p.shape,$designHeight/2+$p.vy*$age+65*$age*$age)
+   $p.rot.Angle=$p.spin*$age
+  }
+ }
  function HideTestWheel {
   if($script:wheelPhase -ne 'hidden'){
    $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
@@ -608,7 +670,9 @@ try{
   if($script:wheelPhase -eq 'waiting' -and ($script:wheelConfirmed -or !$script:wheelPending)){
    $ui.WheelHeadline.Text='Выпало '+$script:wheelResult+'%';$ui.WheelHeadline.Foreground=Brush '#34D399'
    $ui.WheelDetail.Text=if($script:wheelConfirmed){'Скидка '+(Money $script:wheelAmount)+' уже в чеке'}else{'Демонстрация. Сумма чека не изменена.'}
-   $script:wheelPhase='result';$script:wheelEnds=$now.AddSeconds(3)
+   $script:wheelPhase='result';$script:wheelEnds=$now.AddSeconds(7)
+   ShowWinEffect $now
+   $ui.WheelOverlay.Visibility='Collapsed'
   }
   if($now -ge $script:wheelEnds){
    HideTestWheel
@@ -680,6 +744,7 @@ try{
     else{SetMode 'idle'}
    }
    try{TestWheelTick $now}catch{HideTestWheel;Log ('Wheel tick: '+$_.Exception.Message)}
+   try{WinEffectTick $now}catch{$script:winLayer.Visibility='Collapsed';Log ('Win effect: '+$_.Exception.Message)}
    PhotoTick
    AdTick
    try{FeatureTick $now;RecommendationTick}catch{if($script:recPanel){$script:recPanel.Visibility='Collapsed'};$script:recPhotoWanted=@{};$script:recShown=@();$script:recReason='render_error';$script:recError=$_.Exception.Message;FeatureStatus $true;Log ('Features: '+$_.Exception.Message)}
