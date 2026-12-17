@@ -574,9 +574,20 @@ try{
   StartWheel $w.sector ($w.status -ceq 'applied') $w.amount ($w.status -ceq 'pending')
   Log ('Wheel '+$w.status+': '+$w.id+' sector '+$w.sector)
  }
+ function ConfirmPaidWheel($s){
+  # Payment may complete before the next receipt render: keep a confirmed result visible.
+  if($script:wheelPhase -eq 'hidden' -or !$script:wheelActiveDraw -or $null -eq $s.wheel){return $false}
+  $w=$s.wheel
+  if($w.status -cne 'applied' -or [string]$w.draw_id -cne $script:wheelActiveDraw -or [string]$w.receipt_id -cne [string]$s.receipt_id){return $false}
+  try{
+   if([decimal]$w.percent -ne $script:wheelResult -or [decimal]$w.amount -le 0 -or [decimal]$w.amount -gt [decimal]$s.discount){return $false}
+   $script:wheelAmount=[decimal]$w.amount;$script:wheelConfirmed=$true
+   return $true
+  }catch{return $false}
+ }
  function TestWheelTick([datetime]$now){
   if($script:wheelPhase -eq 'hidden'){return}
-  if($script:mode -ne 'receipt'){HideTestWheel;return}
+  if($script:mode -ne 'receipt' -and !($script:mode -eq 'paid' -and $script:wheelConfirmed)){HideTestWheel;return}
   if($script:wheelPhase -eq 'spinning' -and ($now-$script:wheelStarted).TotalSeconds -ge 5){
    $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
    $ui.WheelRotation.Angle=$script:wheelAngle
@@ -659,8 +670,8 @@ try{
    $now=[datetime]::UtcNow; $ui.Clock.Text=(Get-Date -Format 'HH:mm'); foreach($dot in $dots){$dot.y-=$dot.speed;if($dot.y -lt -45){$dot.y=$designHeight+20};[Windows.Controls.Canvas]::SetTop($dot.shape,$dot.y)}
    if($Demo){ if($now -ge $script:demoNext -or (Hot 120)) { $script:demoStep=($script:demoStep+1)%5; $script:demoNext=$now.AddSeconds(9); switch($script:demoStep){1{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0}} 2{RenderReceipt @{mode='receipt';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 3{RenderReceipt @{mode='payment';items=$demoItems;total=2080;discount=0;bonus=497;cashback_percent=7;bonus_available_amount=497;bonus_expected=112}} 4{ RenderPaid @{total=2080;bonus_expected=112} } 0{HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false;SetMode 'idle'} } } }
    else {
-    $r=ReadState $stateFile $script:stateStamp; if($r){$script:stateStamp=$r.stamp;$script:current=$r.data;if($r.data.mode -eq 'idle'){HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false}}
-    $p=ReadState $paidFile $script:paidStamp; if($p){$script:paidStamp=$p.stamp; $script:paid=$p.data; if($p.data.mode -eq 'paid' -and ($now-$p.stamp).TotalSeconds -lt 10){HideTestWheel;$script:wheelUsed=$false;$script:wheelArmed=$false;$script:paidUntil=$now.AddSeconds(5)}}
+    $r=ReadState $stateFile $script:stateStamp; if($r){$script:stateStamp=$r.stamp;$script:current=$r.data;if($r.data.mode -eq 'idle'){$script:wheelUsed=$false;$script:wheelArmed=$false}}
+    $p=ReadState $paidFile $script:paidStamp; if($p){$script:paidStamp=$p.stamp; $script:paid=$p.data; if($p.data.mode -eq 'paid' -and ($now-$p.stamp).TotalSeconds -lt 10){if(!(ConfirmPaidWheel $p.data)){HideTestWheel};$script:wheelUsed=$false;$script:wheelArmed=$false;$script:paidUntil=$now.AddSeconds(5)}}
     $newReceipt=$script:current -and $script:current.mode -in @('receipt','payment') -and $script:stateStamp -gt $script:paidStamp.AddMilliseconds(700)
     if($newReceipt){$script:paidUntil=[datetime]::MinValue}
     if($now -lt $script:paidUntil){RenderPaid $script:paid}
