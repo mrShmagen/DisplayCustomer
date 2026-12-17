@@ -541,13 +541,13 @@ try{
   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$anim)
  }
  function StartTestWheel {
-  # Random selection is for visual-only demo or legacy isolated test channel.
+  # Random selection is for explicitly launched visual-only demo.
   $random=[Security.Cryptography.RandomNumberGenerator]::Create()
   try{$bytes=New-Object byte[] 1;do{$random.GetBytes($bytes)}while($bytes[0] -ge 240);$idx=[int]($bytes[0] % 15)}finally{$random.Dispose()}
   StartWheel $idx $false
  }
  function ObserveTestWheel($s) {
-  if($Demo -or ($script:testUpdates -and $null -eq $s.wheel -and [string]::IsNullOrWhiteSpace([string]$s.receipt_id))){
+  if($Demo){
    if($s.mode -eq 'receipt'){HideTestWheel;if(!$script:wheelUsed){$script:wheelArmed=$true};return}
    if($s.mode -eq 'payment' -and !$script:wheelUsed -and $script:wheelArmed -and [decimal]$s.total -ge 700){StartTestWheel}
    return
