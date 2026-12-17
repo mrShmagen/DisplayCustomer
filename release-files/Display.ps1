@@ -500,22 +500,25 @@ try{
  $script:wheelUsed=$false;$script:wheelArmed=$false;$script:wheelPhase='hidden'
  $script:wheelStarted=[datetime]::MinValue;$script:wheelEnds=[datetime]::MinValue
  $script:wheelResult=0;$script:wheelAngle=0;$script:wheelConfirmed=$false
- $script:wheelAmount=0;$script:wheelActiveDraw=''
+ $script:wheelAmount=0;$script:wheelActiveDraw='';$script:wheelPending=$false
+ $script:wheelCompletedFile=Join-Path $root 'wheel-completed.txt'
  $script:wheelSeenFile=Join-Path $root 'wheel-seen.txt'
  $script:wheelSeen=''
  try{if(Test-Path -LiteralPath $script:wheelSeenFile){$script:wheelSeen=[IO.File]::ReadAllText($script:wheelSeenFile).Trim()}}catch{}
- function GetConfirmedWheel($s) {
-  # Only an explicitly applied, current-check result from 1C may be shown.
+ function GetWheelEvent($s) {
+  # Pending determines the animation only; applied alone confirms the discount.
   if($s.mode -cne 'payment' -or $null -eq $s.wheel -or @($s.items | Where-Object {$_ -ne $null}).Count -eq 0){return}
   $w=$s.wheel
-  if($w.status -cne 'applied' -or [string]$s.receipt_id -cnotmatch '^[0-9a-fA-F-]{36}$' -or [string]$w.receipt_id -cne [string]$s.receipt_id -or [string]$w.draw_id -cnotmatch '^[0-9a-fA-F-]{36}$'){return}
+  if($w.status -cnotin @('pending','applied') -or [string]$s.receipt_id -cnotmatch '^[0-9a-fA-F-]{36}$' -or [string]$w.receipt_id -cne [string]$s.receipt_id -or [string]$w.draw_id -cnotmatch '^[0-9a-fA-F-]{36}$'){return}
   $id=[guid]::Empty;$receipt=[guid]::Empty
   if(![guid]::TryParseExact([string]$w.draw_id,'D',[ref]$id) -or $id -eq [guid]::Empty -or ![guid]::TryParseExact([string]$s.receipt_id,'D',[ref]$receipt) -or $receipt -eq [guid]::Empty){return}
   try{
    if($null -eq $w.sector -or $null -eq $w.percent -or $null -eq $w.amount -or $null -eq $w.eligible_total -or $null -eq $s.discount){return}
    $sector=[decimal]$w.sector;$percent=[decimal]$w.percent;$amount=[decimal]$w.amount;$eligible=[decimal]$w.eligible_total
-   if($sector -lt 0 -or $sector -gt 14 -or $sector -ne [math]::Truncate($sector) -or $percent -ne $script:wheelSectors[[int]$sector] -or $eligible -lt 700 -or $amount -le 0 -or $amount -gt [decimal]$s.discount){return}
-   return @{id=$id.ToString('D');sector=[int]$sector;percent=[int]$percent;amount=$amount}
+   if($sector -lt 0 -or $sector -gt 14 -or $sector -ne [math]::Truncate($sector) -or $percent -ne $script:wheelSectors[[int]$sector] -or $eligible -lt 700){return}
+   if($w.status -ceq 'applied' -and ($amount -le 0 -or $amount -gt [decimal]$s.discount)){return}
+   if($w.status -ceq 'pending' -and $amount -ne 0){return}
+   return @{id=$id.ToString('D');sector=[int]$sector;percent=[int]$percent;amount=$amount;status=[string]$w.status}
   }catch{return}
  }
  function HideTestWheel {
@@ -524,15 +527,15 @@ try{
    $ui.WheelOverlay.Visibility='Collapsed';$script:wheelPhase='hidden'
   }
  }
- function StartWheel([int]$idx,[bool]$confirmed,[decimal]$amount=0) {
+ function StartWheel([int]$idx,[bool]$confirmed,[decimal]$amount=0,[bool]$pending=$false) {
   $script:wheelUsed=$true;$script:wheelArmed=$false
-  $script:wheelConfirmed=$confirmed;$script:wheelAmount=$amount
+  $script:wheelConfirmed=$confirmed;$script:wheelAmount=$amount;$script:wheelPending=$pending
   $script:wheelResult=$script:wheelSectors[$idx]
   $script:wheelAngle=[double](1800+((360-$idx*24)%360))
   $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
   $ui.WheelRotation.Angle=0
   $ui.WheelHeadline.Text='Колесо вращается...';$ui.WheelHeadline.Foreground=Brush '#FBBF24'
-  $ui.WheelDetail.Text=if($confirmed){'Скидка уже учтена в чеке'}else{'Демонстрация рулетки'}
+  $ui.WheelDetail.Text=if($pending){'Определяем выигранную скидку'}elseif($confirmed){'Скидка уже учтена в чеке'}else{'Демонстрация рулетки'}
   $ui.WheelOverlay.Visibility='Visible'
   $anim=New-Object Windows.Media.Animation.DoubleAnimation
   $anim.From=0;$anim.To=$script:wheelAngle;$anim.Duration=[Windows.Duration]::new([TimeSpan]::FromSeconds(5))
@@ -552,9 +555,12 @@ try{
    if($s.mode -eq 'payment' -and !$script:wheelUsed -and $script:wheelArmed -and [decimal]$s.total -ge 700){StartTestWheel}
    return
   }
-  $w=GetConfirmedWheel $s
+  $w=GetWheelEvent $s
   if(!$w){HideTestWheel;$script:wheelActiveDraw='';return}
-  if($script:wheelActiveDraw -eq $w.id){$script:wheelAmount=$w.amount;return}
+  if($script:wheelActiveDraw -eq $w.id){
+   if($w.status -ceq 'applied'){$script:wheelAmount=$w.amount;$script:wheelConfirmed=$true}
+   return
+  }
   HideTestWheel
   $script:wheelActiveDraw=$w.id
   if($script:wheelSeen -eq $w.id){return}
@@ -565,19 +571,35 @@ try{
    [IO.File]::WriteAllText($tmp,$w.id,[Text.Encoding]::ASCII)
    [IO.File]::Copy($tmp,$script:wheelSeenFile,$true);[IO.File]::Delete($tmp)
   }catch{Log ('Wheel marker: '+$_.Exception.Message)}
-  StartWheel $w.sector $true $w.amount
-  Log ('Confirmed wheel: '+$w.id+' sector '+$w.sector)
+  StartWheel $w.sector ($w.status -ceq 'applied') $w.amount ($w.status -ceq 'pending')
+  Log ('Wheel '+$w.status+': '+$w.id+' sector '+$w.sector)
  }
  function TestWheelTick([datetime]$now){
   if($script:wheelPhase -eq 'hidden'){return}
   if($script:mode -ne 'receipt'){HideTestWheel;return}
-  if($now -ge $script:wheelEnds){HideTestWheel;return}
   if($script:wheelPhase -eq 'spinning' -and ($now-$script:wheelStarted).TotalSeconds -ge 5){
    $ui.WheelRotation.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty,$null)
    $ui.WheelRotation.Angle=$script:wheelAngle
+   if($script:wheelPending){
+    # The display acknowledges only the exact draw after five seconds.
+    try{
+     $tmp=$script:wheelCompletedFile+'.tmp'
+     [IO.File]::WriteAllText($tmp,$script:wheelActiveDraw,[Text.Encoding]::ASCII)
+     [IO.File]::Copy($tmp,$script:wheelCompletedFile,$true);[IO.File]::Delete($tmp)
+    }catch{Log ('Wheel completion: '+$_.Exception.Message)}
+   }
+   $script:wheelPhase='waiting'
+   $script:wheelEnds=$now.AddSeconds(10)
+   $ui.WheelHeadline.Text='Выпало '+$script:wheelResult+'%';$ui.WheelHeadline.Foreground=Brush '#FBBF24'
+   $ui.WheelDetail.Text='Рассчитываем скидку...'
+  }
+  if($script:wheelPhase -eq 'waiting' -and ($script:wheelConfirmed -or !$script:wheelPending)){
    $ui.WheelHeadline.Text='Выпало '+$script:wheelResult+'%';$ui.WheelHeadline.Foreground=Brush '#34D399'
    $ui.WheelDetail.Text=if($script:wheelConfirmed){'Скидка '+(Money $script:wheelAmount)+' уже в чеке'}else{'Демонстрация. Сумма чека не изменена.'}
-   $script:wheelPhase='result'
+   $script:wheelPhase='result';$script:wheelEnds=$now.AddSeconds(3)
+  }
+  if($now -ge $script:wheelEnds){
+   HideTestWheel
   }
  }
  function RenderReceipt($s) {
