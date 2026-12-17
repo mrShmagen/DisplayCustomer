@@ -70,7 +70,7 @@
   <Grid x:Name="WheelOverlay" Visibility="Collapsed" Background="#F5100D08" Margin="20,12,348,36" IsHitTestVisible="False" Panel.ZIndex="20" TextElement.FontFamily="Bahnschrift, Segoe UI">
    <Border BorderBrush="#9B702F" BorderThickness="1" CornerRadius="16" Background="#18120B" Padding="12">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <StackPanel HorizontalAlignment="Center"><TextBlock Text="БЕСПРОИГРЫШНАЯ РУЛЕТКА" FontSize="29" Foreground="#FBBF24" FontWeight="Bold" TextAlignment="Center"/><TextBlock Text="ТЕСТОВЫЙ РЕЖИМ · СКИДКА В ЧЕКЕ НЕ МЕНЯЕТСЯ" FontSize="13" Foreground="#D6B77D" TextAlignment="Center" Margin="0,3,0,0"/></StackPanel>
+     <StackPanel HorizontalAlignment="Center"><TextBlock Text="БЕСПРОИГРЫШНАЯ РУЛЕТКА" FontSize="29" Foreground="#FBBF24" FontWeight="Bold" TextAlignment="Center"/><TextBlock Text="ТЕСТОВЫЙ РЕЖИМ · РОЗЫГРЫШ СКИДКИ" FontSize="13" Foreground="#D6B77D" TextAlignment="Center" Margin="0,3,0,0"/></StackPanel>
      <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,5">
       <Canvas Width="480" Height="480">
        <Ellipse Width="454" Height="454" Canvas.Left="13" Canvas.Top="13" Fill="#24180A" Stroke="#D5A64E" StrokeThickness="5"/>
