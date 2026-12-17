@@ -280,11 +280,11 @@ try{
   }
   $settings=[ordered]@{version=1;shop=$script:featureShop;enabled=($null -ne $threshold);threshold=$(if($null -ne $threshold){$threshold}else{700});valid_until=$validUntil}
   $json=ConvertTo-Json -InputObject $settings -Compress
-  if($json -cne $script:wheelSettingsKey){
+  if($json -cne $script:wheelSettingsKey -or ![IO.File]::Exists((Join-Path $root 'wheel-settings.json'))){
    try{
     $file=Join-Path $root 'wheel-settings.json';$tmp=$file+'.tmp'
     [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
-    if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,$null)}else{[IO.File]::Move($tmp,$file)}
+    if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,[NullString]::Value)}else{[IO.File]::Move($tmp,$file)}
     $script:wheelSettingsKey=$json
    }catch{Log ('Wheel settings write: '+$_.Exception.Message)}
   }
