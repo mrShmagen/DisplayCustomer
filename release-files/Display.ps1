@@ -461,8 +461,8 @@ try{
  # Test-only fixed threshold preview. Does not grant a prize or modify the receipt.
  function RenderPromo($s){
   $ui.PromoArea.Visibility='Collapsed';$ui.PromoNextBorder.Visibility='Collapsed'
-  if((!$Demo -and ![string]::IsNullOrWhiteSpace([string]$s.receipt_id)) -or (!$script:testUpdates -and !$Demo) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
-  try{$total=[decimal]$s.total}catch{return}
+  if((!$script:testUpdates -and !$Demo -and !(Test-Path -LiteralPath (Join-Path $root 'enable-wheel.flag'))) -or $s.mode -ne 'receipt' -or $null -eq $s.total -or !@($s.items | Where-Object {$_ -ne $null}).Count){return}
+  try{$total=if($null -ne $s.wheel_eligible_total){[decimal]$s.wheel_eligible_total}else{[decimal]$s.total}}catch{return}
   if($total -lt 0){return}
   $ui.PromoProgress.Value=[double][math]::Min([decimal]700,$total)
   $ui.PromoProgress.Foreground=Brush '#FBBF24'
@@ -470,13 +470,13 @@ try{
    $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
    $ui.PromoTitle.Foreground=Brush '#FBBF24';$ui.PromoAmount.Foreground=Brush '#FBBF24'
    $ui.PromoAmount.Text='Ещё '+(Money ([decimal]700-$total))
-   $ui.PromoText.Text='До демонстрации рулетки'
+   $ui.PromoText.Text='До участия в рулетке'
    $ui.PromoBorder.Background=Brush '#21190E';$ui.PromoBorder.BorderBrush=Brush '#996115'
   }else{
    $ui.PromoTitle.Text='АКЦИЯ ОТ 700 ₽'
    $ui.PromoTitle.Foreground=Brush '#34D399';$ui.PromoAmount.Foreground=Brush '#34D399'
    $ui.PromoAmount.Text='Порог достигнут'
-   $ui.PromoText.Text='Демонстрация рулетки'
+   $ui.PromoText.Text='Рулетка при оплате'
    $ui.PromoBorder.Background=Brush '#12251A';$ui.PromoBorder.BorderBrush=Brush '#34D399';$ui.PromoProgress.Foreground=Brush '#34D399'
    $ui.PromoNextProgress.Value=[double][math]::Min([decimal]1200,$total)
    $ui.PromoNextProgress.Foreground=Brush '#FBBF24'
@@ -563,8 +563,8 @@ try{
   try{
    $tmp=$script:wheelSeenFile+'.tmp'
    [IO.File]::WriteAllText($tmp,$w.id,[Text.Encoding]::ASCII)
-   if([IO.File]::Exists($script:wheelSeenFile)){[IO.File]::Replace($tmp,$script:wheelSeenFile,$null)}else{[IO.File]::Move($tmp,$script:wheelSeenFile)}
-  }catch{Log ('Wheel marker: '+$_.Exception.Message);return}
+   [IO.File]::Copy($tmp,$script:wheelSeenFile,$true);[IO.File]::Delete($tmp)
+  }catch{Log ('Wheel marker: '+$_.Exception.Message)}
   StartWheel $w.sector $true $w.amount
   Log ('Confirmed wheel: '+$w.id+' sector '+$w.sector)
  }
