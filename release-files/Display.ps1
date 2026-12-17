@@ -454,6 +454,21 @@ try{
  }
  function RenderPaid($s) {
   $ui.PaidTotal.Text=Money $s.total
+  if(!$script:paidDiscountLabel){
+   $script:paidDiscountLabel=New-Object Windows.Controls.TextBlock
+   $script:paidDiscountLabel.FontSize=32
+   $script:paidDiscountLabel.FontWeight='Bold'
+   $script:paidDiscountLabel.Foreground=Brush '#34D399'
+   $script:paidDiscountLabel.HorizontalAlignment='Center'
+   $script:paidDiscountLabel.Margin=[Windows.Thickness]::new(0,8,0,0)
+   $parent=$ui.PaidTotal.Parent
+   $parent.Children.Insert(($parent.Children.IndexOf($ui.PaidTotal)+1),$script:paidDiscountLabel)
+  }
+  $script:paidDiscountLabel.Visibility='Collapsed'
+  if($null -ne $s.discount -and [decimal]$s.discount -gt 0){
+   $script:paidDiscountLabel.Text='Ваша скидка: '+(Money $s.discount)
+   $script:paidDiscountLabel.Visibility='Visible'
+  }
   Metric 'PaidEarnPanel' 'PaidEarn' $s.bonus_expected
   Metric 'PaidSpentPanel' 'PaidSpent' $s.bonus_spent_amount 'money'
   SetMode 'paid'
